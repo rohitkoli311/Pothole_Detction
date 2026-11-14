@@ -1,0 +1,22 @@
+# Virtual Environment (1.8 GB AI runtime)
+backend/.venv/
+.venv/
+env/
+venv/
+
+# Python bytecode & cache
+__pycache__/
+*.py[cod]
+*$py.class
+backend/__pycache__/
+
+# Database & local data
+*.db
+backend/potholes.db
+backend/uploads/*.jpg
+!backend/uploads/.gitkeep
+
+# Cloudflared binary & logs
+cloudflared.exe
+*.log
+mobile_link.txt

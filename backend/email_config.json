@@ -1,0 +1,7 @@
+{
+  "smtp_server": "smtp.gmail.com",
+  "smtp_port": 587,
+  "app_password": "uxffzqpvtvdkqoeb",
+  "sender_email": "",
+  "default_recipient": "pmc.roadcomplaints@gmail.com"
+}

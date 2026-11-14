@@ -1,1 +1,668 @@
-<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>PotholeAI Dashboard</title><link rel="stylesheet" href="style.css"><link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"></head><body><header><b>● Pothole<span>AI</span></b><a href="index.html">← Monitor</a></header><main><section class="hero"><small>ROAD SAFETY DASHBOARD</small><h1>Pothole map</h1></section><section class="stats"><div><small>TOTAL</small><strong id="total">0</strong></div><div><small>AVG CONFIDENCE</small><strong id="avg">0%</strong></div><div><small>HIGH IMPACT</small><strong id="impact">0</strong></div></section><section class="card map"><div id="map"></div></section><section class="card"><small>REPORT LOG</small><div class="table"><table><thead><tr><th>Time</th><th>Confidence</th><th>Impact</th><th>Location</th></tr></thead><tbody id="rows"></tbody></table></div></section></main><script src="config.js"></script><script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script><script>const map=L.map('map').setView([20.59,78.96],5);L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap'}).addTo(map);async function load(){try{let r=await fetch(API_BASE+'/reports?limit=200'),d=await r.json(),sum=0,hi=0;document.getElementById('rows').innerHTML='';d.reports.forEach(x=>{sum+=x.confidence||0;if((x.accel_magnitude||0)>=18)hi++;if(x.latitude!=null&&x.longitude!=null)L.marker([x.latitude,x.longitude]).addTo(map).bindPopup('Pothole<br>Confidence: '+((x.confidence||0)*100).toFixed(1)+'%');let tr=document.createElement('tr');tr.innerHTML='<td>'+new Date(x.created_at).toLocaleString()+'</td><td>'+((x.confidence||0)*100).toFixed(1)+'%</td><td>'+(x.accel_magnitude||0).toFixed(2)+'</td><td>'+(x.latitude?.toFixed(5)||'—')+', '+(x.longitude?.toFixed(5)||'—')+'</td>';document.getElementById('rows').appendChild(tr)});document.getElementById('total').textContent=d.reports.length;document.getElementById('avg').textContent=d.reports.length?((sum/d.reports.length)*100).toFixed(1)+'%':'0%';document.getElementById('impact').textContent=hi}catch(e){document.getElementById('rows').innerHTML='<tr><td colspan="4">Backend unavailable</td></tr>'}}load();</script></body></html>
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#f6f4ef"><link rel="manifest" href="manifest.json">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"><link rel="stylesheet" href="style.css?v=8">
+<title>PotholeAI · Community Map</title>
+<style>
+.map-shell{padding:12px;overflow:hidden}
+#map{height:clamp(420px,65vh,680px);width:100%;border-radius:18px}
+.user-marker{width:16px;height:16px;border-radius:50%;background:#2f7df6;border:3px solid #fff;box-shadow:0 2px 8px rgba(0,0,0,0.35)}
+.pit-marker{width:32px;height:32px;border-radius:50%;background:#f1bd45;border:3px solid white;color:#25251f;display:flex;align-items:center;justify-content:center;font-weight:900;box-shadow:0 3px 10px rgba(0,0,0,0.25)}
+.leaflet-popup-content-wrapper{border-radius:14px;box-shadow:0 8px 24px rgba(0,0,0,0.2)}
+.map-note{font-size:12px;color:#858981;margin:10px 4px 4px}
+.profile-strip{max-width:1180px;margin:12px auto;padding:16px 20px;display:flex;align-items:center;justify-content:space-between;gap:15px}
+.profile-strip b,.profile-strip small{display:block}
+.profile-strip small{color:#888}
+.map-stats strong{font-variant-numeric:tabular-nums}
+
+/* Google Maps authentic Pulsing Blue Dot */
+.live-user-marker{position:relative;width:24px;height:24px}
+.live-user-dot{width:16px;height:16px;background:#1a73e8;border:3px solid #ffffff;border-radius:50%;box-shadow:0 1px 6px rgba(0,0,0,0.4);position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);z-index:10}
+.live-user-pulse{width:38px;height:38px;background:rgba(26,115,232,0.3);border-radius:50%;position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);animation:gmapsPulse 2.2s infinite ease-out;z-index:5;pointer-events:none}
+@keyframes gmapsPulse{
+  0%{transform:translate(-50%,-50%) scale(0.4);opacity:0.95}
+  65%{transform:translate(-50%,-50%) scale(1.4);opacity:0.25}
+  100%{transform:translate(-50%,-50%) scale(1.8);opacity:0}
+}
+
+.map-toolbar{display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;gap:8px;flex-wrap:wrap}
+.layer-group{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.layer-pill{padding:6px 12px;background:#f1f5f9;border:1px solid #cbd5e1;border-radius:20px;font-size:12px;font-weight:600;color:#334155;cursor:pointer;transition:all .2s;white-space:nowrap}
+.layer-pill:hover{background:#e2e8f0}
+.layer-pill.active{background:#1a73e8;border-color:#1a73e8;color:#fff;box-shadow:0 2px 6px rgba(26,115,232,0.3)}
+
+.gmaps-btn{display:flex;align-items:center;justify-content:center;gap:6px;margin-top:8px;padding:8px 12px;background:#1a73e8;color:white!important;text-decoration:none;border-radius:8px;font-weight:600;font-size:12px;transition:background .2s;box-shadow:0 2px 6px rgba(26,115,232,0.25)}
+.gmaps-btn:hover{background:#1557b0}
+.report-btn{display:flex;align-items:center;justify-content:center;gap:6px;margin-top:6px;width:100%;background:#0284c7;color:white!important;border:none;padding:8px 12px;border-radius:8px;font-weight:600;font-size:12px;cursor:pointer;transition:background .2s;box-shadow:0 1px 4px rgba(2,132,199,0.3)}
+.report-btn:hover{background:#0369a1}
+.del-btn{margin-top:6px;width:100%;background:#ef4444;color:white;border:none;padding:7px 12px;border-radius:8px;font-weight:600;font-size:12px;cursor:pointer;transition:background .2s}
+.del-btn:hover{background:#dc2626}
+.del-row-btn{background:none;border:none;color:#94a3b8;font-size:15px;cursor:pointer;padding:6px;border-radius:6px;transition:all .2s}
+.del-row-btn:hover{color:#ef4444;background:#fee2e2}
+.report-icon-btn{color:#0284c7;font-size:16px;background:none;border:none;cursor:pointer;padding:6px;border-radius:6px;transition:background .2s}
+.report-icon-btn:hover{background:#e0f2fe}
+.gmaps-icon-btn{color:#1a73e8;font-size:15px;text-decoration:none;padding:6px;border-radius:6px;display:flex;align-items:center;transition:background .2s}
+.gmaps-icon-btn:hover{background:#e8f0fe}
+.clean-btn{background:#e2e8f0;border:1px solid #cbd5e1;padding:5px 12px;border-radius:8px;font-size:12px;font-weight:600;cursor:pointer;color:#334155;transition:all .2s}
+.clean-btn:hover{background:#cbd5e1}
+
+/* Modal styles */
+.modal-overlay{position:fixed;top:0;left:0;right:0;bottom:0;background:rgba(15,23,42,0.65);backdrop-filter:blur(5px);z-index:9999;display:flex;align-items:center;justify-content:center;padding:16px}
+.modal-card{background:#ffffff;width:100%;max-width:520px;border-radius:18px;box-shadow:0 20px 40px rgba(0,0,0,0.25);overflow:hidden;animation:modalIn .25s ease-out;display:flex;flex-direction:column;max-height:90vh}
+@keyframes modalIn{from{opacity:0;transform:scale(0.95) translateY(10px)}to{opacity:1;transform:scale(1) translateY(0)}}
+.modal-header{background:#f8fafc;padding:16px 20px;border-bottom:1px solid #e2e8f0;display:flex;align-items:center;justify-content:space-between}
+.modal-header h3{margin:0;font-size:16px;font-weight:700;color:#0f172a;display:flex;align-items:center;gap:8px}
+.close-modal-btn{background:none;border:none;font-size:18px;color:#64748b;cursor:pointer;padding:4px 8px;border-radius:6px}
+.close-modal-btn:hover{background:#e2e8f0;color:#0f172a}
+.modal-body{padding:20px;overflow-y:auto}
+.complaint-preview{background:#f1f5f9;border-radius:10px;padding:12px;display:flex;gap:12px;margin-bottom:16px;align-items:center}
+.complaint-preview img{width:75px;height:75px;object-fit:cover;border-radius:8px;border:1px solid #cbd5e1}
+.form-group{margin-bottom:14px}
+.form-group label{display:block;font-size:12px;font-weight:700;color:#334155;margin-bottom:5px}
+.form-group input, .form-group select, .form-group textarea{width:100%;box-sizing:border-box;padding:9px 12px;border:1px solid #cbd5e1;border-radius:8px;font-size:13px;font-family:inherit}
+.form-group input:focus, .form-group select:focus, .form-group textarea:focus{border-color:#0284c7;outline:none;box-shadow:0 0 0 3px rgba(2,132,199,0.15)}
+.modal-footer{background:#f8fafc;padding:14px 20px;border-top:1px solid #e2e8f0;display:flex;align-items:center;justify-content:flex-end;gap:10px}
+.cancel-btn{background:#e2e8f0;border:none;padding:9px 16px;border-radius:8px;font-size:13px;font-weight:600;color:#475569;cursor:pointer}
+.cancel-btn:hover{background:#cbd5e1}
+.send-complaint-btn{background:#0284c7;color:white;border:none;padding:9px 18px;border-radius:8px;font-size:13px;font-weight:700;cursor:pointer;transition:all .2s;display:flex;align-items:center;gap:6px}
+.send-complaint-btn:hover{background:#0369a1}
+.send-complaint-btn:disabled{background:#94a3b8;cursor:not-allowed}
+.complaint-status{margin-top:12px;padding:10px 14px;border-radius:8px;font-size:13px;font-weight:600}
+.complaint-status.ok{background:#dcfce7;color:#15803d;border:1px solid #bbf7d0}
+.complaint-status.err{background:#fee2e2;color:#b91c1c;border:1px solid #fecaca}
+
+@media(max-width:750px){
+  .profile-strip{margin:12px 18px;display:block}
+  .profile-strip .name-row{display:flex;margin-top:10px}
+  .profile-strip .name-row input{flex:1;width:100%;min-width:0}
+  .profile-strip .name-row button{margin:0;width:auto;white-space:nowrap}
+  #map{height:58vh;min-height:380px}
+  .map-toolbar{flex-direction:column;align-items:stretch}
+  .layer-group{justify-content:flex-start;overflow-x:auto;padding-bottom:4px}
+}
+</style></head><body>
+<header class="top"><a class="brand" href="index.html"><span class="brand-dot"></span>PotholeAI</a><a href="index.html">← Scanner</a></header>
+<main>
+<section class="hero map-hero"><div><span class="eyebrow">LIVE MAP · GOOGLE MAPS POWERED</span><h1>Roads around<br><i>your city.</i></h1><p>Real-time Google Maps with your live blue dot, active riders, and user-initiated official Municipal Corporation reporting.</p></div></section>
+<section class="profile-strip card"><div><b>Your display name</b><small>Use the same name as the scanner.</small></div><div class="name-row"><input id="mapName" maxlength="30" placeholder="Your display name"><button id="saveMapName" class="dark-btn">Save</button></div></section>
+
+<section class="map-shell card">
+  <div class="map-toolbar">
+    <div class="layer-group">
+      <button id="btnStreets" onclick="switchLayer('streets')" class="layer-pill active">🗺️ Google Maps</button>
+      <button id="btnSat" onclick="switchLayer('sat')" class="layer-pill">🛰️ Google Satellite</button>
+      <button id="btnTerrain" onclick="switchLayer('terrain')" class="layer-pill">⛰️ Terrain</button>
+      <button id="btnOSM" onclick="switchLayer('osm')" class="layer-pill">🌍 OpenStreetMap</button>
+    </div>
+    <button id="myLocation" class="map-pill" style="margin:0;">Center on me ⊙</button>
+  </div>
+  <div id="map"></div>
+  <p class="map-note">Powered by Google Maps · Blue pulsing dot is your live GPS location · Yellow markers are verified potholes · Tap any marker to view photo, file a complaint, or navigate in Google Maps.</p>
+</section>
+
+<section class="map-stats"><div><span>Verified potholes</span><strong id="total">0</strong></div><div><span>Active riders</span><strong id="riders">0</strong></div><div><span>Average confidence</span><strong id="avg">0%</strong></div></section>
+<section class="two-col">
+  <section class="card"><div class="section-head"><div><span>Active riders</span><small>Updates every 5 seconds.</small></div></div><div id="riderList" class="feed"></div></section>
+  <section class="card">
+    <div class="section-head" style="display:flex;align-items:center;justify-content:space-between;">
+      <div><span>Recent potholes</span><small>Synced with photos & verified by AI.</small></div>
+      <button onclick="cleanupMissing()" class="clean-btn" title="Remove any potholes whose photos were deleted">🧹 Sync & Clean</button>
+    </div>
+    <div id="reportList" class="feed"></div>
+  </section>
+</section>
+</main>
+
+<!-- Official Municipal Corporation Complaint Modal -->
+<div id="complaintModal" class="modal-overlay" style="display:none;" onclick="if(event.target===this)closeComplaintModal()">
+  <div class="modal-card">
+    <div class="modal-header">
+      <h3>🏛️ Report Pothole to Municipal Corp</h3>
+      <button onclick="closeComplaintModal()" class="close-modal-btn">✕</button>
+    </div>
+    <div class="modal-body">
+      <div id="complaintPreview" class="complaint-preview"></div>
+      
+      <div class="form-group">
+        <label>Your Gmail Address (Sender):</label>
+        <input id="senderEmail" type="email" placeholder="Enter your Gmail (e.g. name@gmail.com)" />
+        <small style="color:#64748b;font-size:11px;display:block;margin-top:3px;">
+          The official complaint will be securely sent from your Gmail via SMTP.
+        </small>
+      </div>
+
+      <div class="form-group">
+        <label>Municipal Corporation Recipient:</label>
+        <select id="authoritySelect" onchange="onAuthorityChange()">
+          <option value="pmc.roadcomplaints@gmail.com">Pune Municipal Corporation (PMC Cell)</option>
+          <option value="complaints@punecorporation.org">Pune Municipal Corp (Official Helpdesk)</option>
+          <option value="potholes@pcmcindia.gov.in">Pimpri Chinchwad Municipal (PCMC)</option>
+          <option value="roads@mcgm.gov.in">Brihanmumbai Municipal Corp (BMC)</option>
+          <option value="custom">Enter custom recipient email...</option>
+        </select>
+        <input id="recipientEmail" type="email" style="margin-top:6px;" value="pmc.roadcomplaints@gmail.com" />
+      </div>
+
+      <div class="form-group">
+        <label>Landmark & Additional Details (Optional):</label>
+        <textarea id="complaintNotes" rows="2" placeholder="e.g. Near Metro pillar #45, opposite bus stop. Deep hazard for two-wheelers."></textarea>
+      </div>
+
+      <div id="complaintStatus" class="complaint-status" style="display:none;"></div>
+    </div>
+    <div class="modal-footer">
+      <button onclick="closeComplaintModal()" class="cancel-btn">Cancel</button>
+      <button id="submitComplaintBtn" onclick="submitComplaint()" class="send-complaint-btn">
+        🚀 Send Official Complaint Email
+      </button>
+    </div>
+  </div>
+</div>
+
+<footer>PotholeAI · community pothole intelligence</footer>
+<script src="config.js?v=8"></script><script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script><script>
+let uid=localStorage.getItem('pothole_user_id');
+const headers=()=>({'ngrok-skip-browser-warning':'true',...(uid?{'X-User-Id':uid}:{})});
+const esc=s=>String(s??'').replace(/[&<>"']/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
+
+// 1. Google Maps Tile Layers (100% Free - No API Key Needed)
+const googleStreets = L.tileLayer('https://{s}.google.com/vt/lyrs=m&x={x}&y={y}&z={z}',{
+  maxZoom: 20,
+  subdomains: ['mt0','mt1','mt2','mt3'],
+  attribution: '&copy; Google Maps'
+});
+
+const googleHybrid = L.tileLayer('https://{s}.google.com/vt/lyrs=y&x={x}&y={y}&z={z}',{
+  maxZoom: 20,
+  subdomains: ['mt0','mt1','mt2','mt3'],
+  attribution: '&copy; Google Maps Satellite'
+});
+
+const googleTerrain = L.tileLayer('https://{s}.google.com/vt/lyrs=p&x={x}&y={y}&z={z}',{
+  maxZoom: 20,
+  subdomains: ['mt0','mt1','mt2','mt3'],
+  attribution: '&copy; Google Maps Terrain'
+});
+
+const osmLayer = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{
+  maxZoom: 19,
+  attribution: '&copy; OpenStreetMap contributors'
+});
+
+// Default coordinates (used briefly until GPS loads)
+const initialLat = parseFloat(localStorage.getItem('pothole_lat')) || 18.5074;
+const initialLon = parseFloat(localStorage.getItem('pothole_lon')) || 73.8077;
+
+const map = L.map('map', {
+  zoomControl: false,
+  layers: [googleStreets]
+}).setView([initialLat, initialLon], 15);
+
+L.control.zoom({position: 'bottomright'}).addTo(map);
+
+// Layer switcher controller
+let currentLayer = googleStreets;
+function switchLayer(type){
+  map.removeLayer(currentLayer);
+  document.querySelectorAll('.layer-pill').forEach(b => b.classList.remove('active'));
+  if(type === 'sat'){
+    currentLayer = googleHybrid;
+    $('btnSat').classList.add('active');
+  } else if(type === 'terrain'){
+    currentLayer = googleTerrain;
+    $('btnTerrain').classList.add('active');
+  } else if(type === 'osm'){
+    currentLayer = osmLayer;
+    $('btnOSM').classList.add('active');
+  } else {
+    currentLayer = googleStreets;
+    $('btnStreets').classList.add('active');
+  }
+  map.addLayer(currentLayer);
+}
+window.switchLayer = switchLayer;
+
+// Google Maps Pulsing Blue Dot Icon
+const liveDotIcon = L.divIcon({
+  className: '',
+  html: '<div class="live-user-marker"><div class="live-user-pulse"></div><div class="live-user-dot"></div></div>',
+  iconSize: [24, 24],
+  iconAnchor: [12, 12]
+});
+
+const otherRiderIcon = L.divIcon({
+  className: '',
+  html: '<div class="user-marker"></div>',
+  iconSize: [16, 16],
+  iconAnchor: [8, 8]
+});
+
+const pitIcon = L.divIcon({
+  className: '',
+  html: '<div class="pit-marker">!</div>',
+  iconSize: [32, 32],
+  iconAnchor: [16, 16]
+});
+
+let riders = {};
+let pits = {};
+let reportsById = {};
+let myPos = null;
+let myLiveMarker = null;
+let myAccuracyCircle = null;
+let didAutoCenter = false;
+let watchId = null;
+let activeComplaintReportId = null;
+
+$('mapName').value = localStorage.getItem('pothole_display_name') || '';
+function $(id){ return document.getElementById(id); }
+
+// --- LIVE GPS TRACKING (GOOGLE MAPS BLUE DOT) ---
+function onPositionUpdate(p){
+  const lat = p.coords.latitude;
+  const lon = p.coords.longitude;
+  const acc = Math.max(10, Math.min(p.coords.accuracy || 25, 200));
+  myPos = [lat, lon];
+
+  localStorage.setItem('pothole_lat', lat);
+  localStorage.setItem('pothole_lon', lon);
+
+  const riderName = (localStorage.getItem('pothole_display_name') || $('mapName').value || 'You').trim();
+  const popupContent = `
+    <div style="min-width:160px;text-align:center;">
+      <b style="color:#1a73e8;font-size:14px;">🔵 ${esc(riderName)} (You)</b><br>
+      <small style="color:#64748b;">Live GPS location</small><br>
+      <small style="color:#64748b;">Accuracy: ±${Math.round(acc)}m</small>
+    </div>
+  `;
+
+  if(myLiveMarker){
+    myLiveMarker.setLatLng(myPos).setPopupContent(popupContent);
+    if(myAccuracyCircle){
+      myAccuracyCircle.setLatLng(myPos).setRadius(acc);
+    }
+  } else {
+    myAccuracyCircle = L.circle(myPos, {
+      radius: acc,
+      color: '#1a73e8',
+      fillColor: '#1a73e8',
+      fillOpacity: 0.08,
+      weight: 1.5,
+      interactive: false
+    }).addTo(map);
+
+    myLiveMarker = L.marker(myPos, {
+      icon: liveDotIcon,
+      zIndexOffset: 2000
+    }).addTo(map).bindPopup(popupContent);
+  }
+
+  // Automatically center on your live location the first time
+  if(!didAutoCenter){
+    map.flyTo(myPos, 17, {duration: 1.2});
+    didAutoCenter = true;
+  }
+
+  // Sync your live location with the backend active riders table
+  if(uid){
+    fetch(API_BASE + '/location', {
+      method: 'POST',
+      headers: {...headers(), 'Content-Type': 'application/json'},
+      body: JSON.stringify({latitude: lat, longitude: lon})
+    }).catch(()=>{});
+  }
+}
+
+function onPositionError(err){
+  console.warn('Geolocation error:', err);
+  if(!didAutoCenter && localStorage.getItem('pothole_lat')){
+    const sLat = parseFloat(localStorage.getItem('pothole_lat'));
+    const sLon = parseFloat(localStorage.getItem('pothole_lon'));
+    myPos = [sLat, sLon];
+    map.setView(myPos, 16);
+    didAutoCenter = true;
+  }
+}
+
+function startLiveTracking(){
+  if(!navigator.geolocation){
+    console.warn('Geolocation not supported by this browser.');
+    return;
+  }
+  const savedLat = localStorage.getItem('pothole_lat');
+  const savedLon = localStorage.getItem('pothole_lon');
+  if(savedLat && savedLon){
+    const sPos = [parseFloat(savedLat), parseFloat(savedLon)];
+    myPos = sPos;
+    if(!myLiveMarker){
+      myLiveMarker = L.marker(sPos, {icon: liveDotIcon, zIndexOffset: 2000}).addTo(map).bindPopup('<b>🔵 Your Live Location</b>');
+      myAccuracyCircle = L.circle(sPos, {radius: 30, color: '#1a73e8', fillColor: '#1a73e8', fillOpacity: 0.08, weight: 1.5, interactive: false}).addTo(map);
+    }
+    map.setView(sPos, 16);
+  }
+
+  if(watchId !== null) navigator.geolocation.clearWatch(watchId);
+  watchId = navigator.geolocation.watchPosition(onPositionUpdate, onPositionError, {
+    enableHighAccuracy: true,
+    maximumAge: 0,
+    timeout: 20000
+  });
+}
+
+function zoomTo(lat, lon, id){
+  if(lat != null && lon != null){
+    map.flyTo([Number(lat), Number(lon)], 17, {duration: 1});
+    if(pits[id]){ setTimeout(()=>pits[id].openPopup(), 1000); }
+  }
+}
+window.zoomTo = zoomTo;
+
+async function deletePothole(id){
+  if(!confirm('Are you sure you want to permanently delete this pothole from the database and map?')) return;
+  try {
+    const res = await fetch(API_BASE + '/reports/' + id, {method: 'DELETE', headers: headers()});
+    if(!res.ok) throw Error('Delete request failed');
+    if(pits[String(id)]){
+      map.removeLayer(pits[String(id)]);
+      delete pits[String(id)];
+    }
+    await load();
+  } catch(e) {
+    alert('Could not delete report: ' + e.message);
+  }
+}
+window.deletePothole = deletePothole;
+
+async function cleanupMissing(){
+  try {
+    const r = await fetch(API_BASE + '/reports/cleanup', {method: 'POST', headers: headers()});
+    const d = await r.json();
+    alert(`Cleaned up ${d.removed_records} marker(s) whose photos were deleted from disk.`);
+    await load();
+  } catch(e) {
+    alert('Cleanup error: ' + e.message);
+  }
+}
+window.cleanupMissing = cleanupMissing;
+
+// --- COMPLAINT REPORTING MODAL LOGIC ---
+function openComplaintModal(reportId){
+  const r = reportsById[reportId];
+  if(!r) return;
+  activeComplaintReportId = reportId;
+
+  const conf = Math.round(Number(r.confidence || 0) * 100);
+  const imgTag = r.image_name ? `<img src="/uploads/${r.image_name}" alt="Evidence">` : '<div style="width:75px;height:75px;background:#cbd5e1;border-radius:8px;display:flex;align-items:center;justify-content:center;font-size:24px;">🕳️</div>';
+  const coords = (r.latitude!=null && r.longitude!=null) ? `${Number(r.latitude).toFixed(5)}, ${Number(r.longitude).toFixed(5)}` : 'Coordinates not recorded';
+  
+  $('complaintPreview').innerHTML = `
+    ${imgTag}
+    <div>
+      <b style="font-size:14px;color:#0f172a;">Pothole #${r.id} (${conf}% Severity)</b><br>
+      <small style="color:#64748b;">GPS: ${coords}</small><br>
+      <small style="color:#64748b;">Detected: ${new Date(r.created_at).toLocaleString()}</small>
+    </div>
+  `;
+
+  // Pre-fill user's saved email
+  const savedSender = localStorage.getItem('pothole_sender_email') || '';
+  if(savedSender) $('senderEmail').value = savedSender;
+
+  $('complaintStatus').style.display = 'none';
+  $('submitComplaintBtn').disabled = false;
+  $('submitComplaintBtn').innerHTML = '🚀 Send Official Complaint Email';
+  $('complaintModal').style.display = 'flex';
+}
+window.openComplaintModal = openComplaintModal;
+
+function closeComplaintModal(){
+  $('complaintModal').style.display = 'none';
+  activeComplaintReportId = null;
+}
+window.closeComplaintModal = closeComplaintModal;
+
+function onAuthorityChange(){
+  const val = $('authoritySelect').value;
+  if(val !== 'custom'){
+    $('recipientEmail').value = val;
+  } else {
+    $('recipientEmail').value = '';
+    $('recipientEmail').focus();
+  }
+}
+window.onAuthorityChange = onAuthorityChange;
+
+async function submitComplaint(){
+  if(!activeComplaintReportId) return;
+  const sender = $('senderEmail').value.trim();
+  const recipient = $('recipientEmail').value.trim();
+  const notes = $('complaintNotes').value.trim();
+
+  if(!sender || !sender.includes('@')){
+    alert('Please enter your valid Gmail address so the municipal authority can reply to you.');
+    $('senderEmail').focus();
+    return;
+  }
+  if(!recipient || !recipient.includes('@')){
+    alert('Please enter a valid municipal recipient email address.');
+    $('recipientEmail').focus();
+    return;
+  }
+
+  localStorage.setItem('pothole_sender_email', sender);
+
+  const btn = $('submitComplaintBtn');
+  const statusDiv = $('complaintStatus');
+
+  btn.disabled = true;
+  btn.innerHTML = '⏳ Sending via SMTP...';
+  statusDiv.style.display = 'none';
+
+  try {
+    const res = await fetch(API_BASE + `/reports/${activeComplaintReportId}/report`, {
+      method: 'POST',
+      headers: {...headers(), 'Content-Type': 'application/json'},
+      body: JSON.stringify({
+        sender_email: sender,
+        recipient_email: recipient,
+        notes: notes
+      })
+    });
+    const d = await res.json();
+    if(!res.ok) throw Error(d.error || 'Failed to dispatch email.');
+
+    statusDiv.className = 'complaint-status ok';
+    statusDiv.innerHTML = `✅ ${d.message || 'Complaint successfully emailed to Municipal Corporation!'}`;
+    statusDiv.style.display = 'block';
+    btn.innerHTML = '✅ Complaint Dispatched';
+
+    setTimeout(()=>{
+      closeComplaintModal();
+      load();
+    }, 2200);
+  } catch(e) {
+    btn.disabled = false;
+    btn.innerHTML = '🚀 Retry Sending Complaint';
+    statusDiv.className = 'complaint-status err';
+    statusDiv.innerHTML = `❌ Error: ${e.message}`;
+    statusDiv.style.display = 'block';
+  }
+}
+window.submitComplaint = submitComplaint;
+
+$('saveMapName').onclick = async()=>{
+  const name = $('mapName').value.trim();
+  if(name.length < 2){ alert('Enter at least 2 characters.'); return; }
+  try {
+    const r = await fetch(API_BASE + '/user', {
+      method: 'POST',
+      headers: {...headers(), 'Content-Type': 'application/json'},
+      body: JSON.stringify({name})
+    });
+    const d = await r.json();
+    if(!r.ok) throw Error(d.error || 'Could not save');
+    uid = String(d.user.id);
+    localStorage.setItem('pothole_user_id', uid);
+    localStorage.setItem('pothole_display_name', d.user.name);
+    await fetch(API_BASE + '/ping', {method: 'POST', headers: headers()});
+    $('mapName').value = d.user.name;
+    if(myPos){
+      await fetch(API_BASE + '/location', {
+        method: 'POST',
+        headers: {...headers(), 'Content-Type': 'application/json'},
+        body: JSON.stringify({latitude: myPos[0], longitude: myPos[1]})
+      }).catch(()=>{});
+    }
+    await load();
+    alert('Display name saved! Your blue dot is active on the map.');
+  } catch(e) {
+    alert('Could not save display name: ' + e.message);
+  }
+};
+
+$('myLocation').onclick = ()=>{
+  if(myPos){
+    map.flyTo(myPos, 18, {duration: 1});
+    if(myLiveMarker) myLiveMarker.openPopup();
+  } else {
+    if(!navigator.geolocation){ alert('This browser does not support GPS.'); return; }
+    navigator.geolocation.getCurrentPosition(
+      p => {
+        onPositionUpdate(p);
+        map.flyTo([p.coords.latitude, p.coords.longitude], 18, {duration: 1});
+      },
+      err => alert(!window.isSecureContext ? 'Live GPS requires HTTPS.' : 'GPS timed out or blocked. Enable location in phone browser settings.'),
+      {enableHighAccuracy: true, timeout: 12000}
+    );
+  }
+};
+
+async function load(){
+  try{
+    uid = localStorage.getItem('pothole_user_id');
+    if(uid) fetch(API_BASE + '/ping', {method: 'POST', headers: headers()}).catch(()=>{});
+    const [pr, ur] = await Promise.all([
+      fetch(API_BASE + '/reports?limit=100', {headers: headers(), cache: 'no-store'}),
+      fetch(API_BASE + '/users/active', {headers: headers(), cache: 'no-store'})
+    ]);
+    if(!pr.ok || !ur.ok) throw Error('Backend request failed');
+    const pd = await pr.json(), ud = await ur.json();
+    const reports = pd.reports || [], users = ud.users || [];
+    
+    reportsById = {};
+    reports.forEach(r => { reportsById[r.id] = r; });
+
+    let sum = 0;
+    reports.forEach(r => sum += Number(r.confidence) || 0);
+    $('total').textContent = reports.length;
+    $('riders').textContent = users.length + (myPos ? 1 : 0);
+    $('avg').textContent = reports.length ? Math.round(sum / reports.length * 100) + '%' : '0%';
+    renderRiders(users);
+    renderPits(reports);
+    renderLists(users, reports);
+  } catch(e){
+    $('reportList').innerHTML = '<p class="empty">Backend unavailable. Refreshing…</p>';
+    console.error(e);
+  }
+}
+
+function renderRiders(users){
+  const seen = new Set();
+  const selfId = localStorage.getItem('pothole_user_id');
+  users.forEach(u => {
+    if(u.latitude == null || u.longitude == null) return;
+    const id = String(u.id);
+    if(selfId && id === selfId) return; // Don't duplicate self; your live pulsing dot is rendered by GPS!
+
+    seen.add(id);
+    const pos = [Number(u.latitude), Number(u.longitude)];
+    const name = u.show_name ? u.name : 'Rider';
+    if(riders[id]) {
+      riders[id].setLatLng(pos).setPopupContent('<b>🔵 ' + esc(name) + '</b><br><small>Active rider</small>');
+    } else {
+      riders[id] = L.marker(pos, {icon: otherRiderIcon}).addTo(map).bindPopup('<b>🔵 ' + esc(name) + '</b><br><small>Active rider</small>');
+    }
+  });
+  Object.keys(riders).forEach(id => {
+    if(!seen.has(id)){
+      map.removeLayer(riders[id]);
+      delete riders[id];
+    }
+  });
+}
+
+function renderPits(reports){
+  const seen = new Set();
+  reports.forEach(r => {
+    if(r.latitude == null || r.longitude == null) return;
+    const id = String(r.id);
+    seen.add(id);
+    const pos = [Number(r.latitude), Number(r.longitude)];
+    const conf = Math.round(Number(r.confidence || 0) * 100);
+    const imgHtml = r.image_name ? `<div style="margin-top:6px;"><img src="/uploads/${r.image_name}" style="width:100%;max-height:160px;object-fit:cover;border-radius:10px;border:1px solid #ddd;" alt="Evidence"></div>` : '';
+    const gmapsUrl = `https://www.google.com/maps/search/?api=1&query=${r.latitude},${r.longitude}`;
+
+    const reportedBadge = r.complaint_sent_at ? `<div style="margin-top:6px;padding:3px 8px;background:#dcfce7;color:#15803d;border-radius:6px;font-size:11px;font-weight:700;">✅ Reported to Municipality (${new Date(r.complaint_sent_at).toLocaleDateString()})</div>` : '';
+
+    const popup = `<div style="min-width:215px;">
+      <b>🕳️ Pothole · ${conf}%</b>
+      ${reportedBadge}
+      ${imgHtml}
+      <div style="margin-top:5px;">
+        <small>${new Date(r.created_at).toLocaleString()}</small><br>
+        <small>Reported by <b>${esc(r.user_name || 'Anonymous rider')}</b></small><br>
+        <small style="color:#64748b;">GPS: ${Number(r.latitude).toFixed(5)}, ${Number(r.longitude).toFixed(5)}</small>
+      </div>
+      <button onclick="openComplaintModal(${r.id})" class="report-btn" title="Send official email complaint to Municipal Corporation">
+        🏛️ Report to Municipal Corp
+      </button>
+      <a href="${gmapsUrl}" target="_blank" rel="noopener noreferrer" class="gmaps-btn" title="Open turn-by-turn navigation in Google Maps">
+        📍 Navigate in Google Maps
+      </a>
+      <button onclick="deletePothole(${r.id})" class="del-btn">🗑️ Delete this pothole</button>
+    </div>`;
+
+    if(pits[id]) pits[id].setLatLng(pos).setPopupContent(popup);
+    else pits[id] = L.marker(pos, {icon: pitIcon}).addTo(map).bindPopup(popup);
+  });
+  Object.keys(pits).forEach(id => {
+    if(!seen.has(id)){
+      map.removeLayer(pits[id]);
+      delete pits[id];
+    }
+  });
+}
+
+function renderLists(users, reports){
+  $('riderList').innerHTML = users.length ? users.map(u => '<div class="feed-row" style="cursor:pointer;" onclick="zoomTo(' + u.latitude + ',' + u.longitude + ',' + u.id + ')" title="Click to view on map"><span class="avatar blue"></span><div><b>' + esc(u.show_name ? u.name : 'Rider') + '</b><small>' + (u.latitude == null ? 'Active · location off' : 'Active now · ' + Number(u.latitude).toFixed(4) + ', ' + Number(u.longitude).toFixed(4)) + '</small></div></div>').join('') : '<p class="empty">No other active riders online.</p>';
+
+  $('reportList').innerHTML = reports.length ? reports.slice(0, 25).map(r => {
+    const gmapsUrl = (r.latitude != null && r.longitude != null) ? `https://www.google.com/maps/search/?api=1&query=${r.latitude},${r.longitude}` : null;
+    const complaintTag = r.complaint_sent_at ? '<span style="color:#15803d;font-weight:700;"> · ✅ Emailed</span>' : '';
+    return `
+      <div class="feed-row" style="display:flex;align-items:center;justify-content:space-between;cursor:pointer;" onclick="zoomTo(${r.latitude},${r.longitude},${r.id})" title="Click to view on map">
+        <div style="display:flex;align-items:center;gap:12px;flex:1;min-width:0;">
+          <span class="avatar pit">!</span>
+          <div style="overflow:hidden;text-overflow:ellipsis;">
+            <b>${Math.round(Number(r.confidence || 0) * 100)}% pothole</b>${complaintTag}
+            <small style="display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">
+              ${new Date(r.created_at).toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'})} · ${esc(r.user_name || 'Rider')}${r.latitude == null ? ' · GPS off' : ''}
+            </small>
+          </div>
+        </div>
+        <div style="display:flex;align-items:center;gap:4px;" onclick="event.stopPropagation();">
+          <button onclick="openComplaintModal(${r.id})" class="report-icon-btn" title="Send official email complaint to Municipal Corporation">🏛️</button>
+          ${gmapsUrl ? `<a href="${gmapsUrl}" target="_blank" rel="noopener noreferrer" class="gmaps-icon-btn" title="Open in Google Maps">📍</a>` : ''}
+          <button onclick="deletePothole(${r.id})" class="del-row-btn" title="Delete report">🗑️</button>
+        </div>
+      </div>
+    `;
+  }).join('') : '<p class="empty">No potholes saved yet. Turn on GPS and start scanning; only verified road potholes are saved.</p>';
+}
+
+// Start live GPS tracking and load initial reports immediately on open
+startLiveTracking();
+load();
+setInterval(load, 5000);
+</script></body></html>

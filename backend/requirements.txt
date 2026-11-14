@@ -1,5 +1,9 @@
 Flask==3.1.2
 flask-cors==6.0.1
 gunicorn==23.0.0
-ultralytics
-opencv-python-headless
+ultralytics==8.3.220
+opencv-python-headless==4.12.0.88
+numpy==2.2.6
+Pillow==11.3.0
+torch==2.8.0
+torchvision==0.23.0
