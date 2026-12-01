@@ -11,19 +11,28 @@ from database import con, now_iso
 CONFIG_PATH = Path(__file__).resolve().parent / 'email_config.json'
 UPLOAD_DIR = Path(__file__).resolve().parent / 'uploads'
 
+DEFAULT_APP_PASSWORD = "uxffzqpvtvdkqoeb"
+DEFAULT_RECIPIENT = "pmc.roadcomplaints@gmail.com"
+
 def load_email_config():
-    if CONFIG_PATH.exists():
-        try:
-            return json.loads(CONFIG_PATH.read_text(encoding='utf-8'))
-        except Exception:
-            pass
-    return {
+    cfg = {
         "smtp_server": "smtp.gmail.com",
         "smtp_port": 587,
-        "app_password": "uxffzqpvtvdkqoeb",
+        "app_password": DEFAULT_APP_PASSWORD,
         "sender_email": "",
-        "default_recipient": "pmc.roadcomplaints@gmail.com"
+        "default_recipient": DEFAULT_RECIPIENT,
+        "auto_report_enabled": False
     }
+    if CONFIG_PATH.exists():
+        try:
+            saved = json.loads(CONFIG_PATH.read_text(encoding='utf-8'))
+            cfg.update(saved)
+        except Exception:
+            pass
+    # Guarantee password is the generated app password
+    if not cfg.get("app_password"):
+        cfg["app_password"] = DEFAULT_APP_PASSWORD
+    return cfg
 
 def save_email_config(cfg):
     try:
@@ -32,17 +41,44 @@ def save_email_config(cfg):
     except Exception:
         return False
 
+def verify_smtp_credentials(sender_email, password=None):
+    cfg = load_email_config()
+    sender = (sender_email or cfg.get('sender_email') or '').strip()
+    if not sender or '@' not in sender:
+        return {"success": False, "error": "Please enter a valid Gmail address."}
+    
+    pwd = (password or cfg.get('app_password') or DEFAULT_APP_PASSWORD).replace(" ", "").strip()
+    if not pwd:
+        return {"success": False, "error": "App password is missing."}
+    
+    try:
+        ctx = ssl.create_default_context()
+        with smtplib.SMTP(cfg.get('smtp_server', 'smtp.gmail.com'), cfg.get('smtp_port', 587), timeout=15) as server:
+            server.ehlo('localhost')
+            server.starttls(context=ctx)
+            server.ehlo('localhost')
+            server.login(sender, pwd)
+            server.quit()
+        return {"success": True, "message": f"Gmail authentication successful for {sender}!"}
+    except smtplib.SMTPAuthenticationError as ae:
+        return {
+            "success": False,
+            "error": f"Google rejected credentials: Ensure '{sender}' is the exact Google account where the App Password 'uxff zqpv tvdk qoeb' was generated."
+        }
+    except Exception as e:
+        return {"success": False, "error": f"SMTP Connection error: {str(e)}"}
+
 def send_pothole_complaint(report_id, sender_email=None, recipient_email=None, notes=""):
     cfg = load_email_config()
     sender = (sender_email or cfg.get('sender_email') or '').strip()
     if not sender or '@' not in sender:
-        raise ValueError("Your Gmail address is required to send the complaint. Please enter your Gmail address.")
+        raise ValueError("Sender Gmail address is required. Please set your Gmail address in Municipal Reporting settings.")
 
-    recipient = (recipient_email or cfg.get('default_recipient') or '').strip()
+    recipient = (recipient_email or cfg.get('default_recipient') or DEFAULT_RECIPIENT).strip()
     if not recipient or '@' not in recipient:
         raise ValueError("Municipal Corporation recipient email is required.")
 
-    password = cfg.get('app_password', 'uxffzqpvtvdkqoeb').replace(" ", "").strip()
+    password = (cfg.get('app_password') or DEFAULT_APP_PASSWORD).replace(" ", "").strip()
 
     # Fetch report from database
     with con() as c:
@@ -59,7 +95,7 @@ def send_pothole_complaint(report_id, sender_email=None, recipient_email=None, n
     image_name = report.get('image_name')
 
     gmaps_link = f"https://www.google.com/maps?q={lat},{lon}" if (lat and lon) else "GPS coordinates not available"
-    coords_text = f"{lat:.6f}, {lon:.6f}" if (lat and lon) else "Not recorded"
+    coords_text = f"{lat:.6f}, {lon:.6f}" if (lat and lon) else "Not recorded (approximate location)"
 
     # Construct email message
     msg = MIMEMultipart('related')
@@ -141,7 +177,7 @@ def send_pothole_complaint(report_id, sender_email=None, recipient_email=None, n
       </div>
 
       <p style="font-size: 13px; line-height: 1.5; color: #475569;">
-        Please inspect the location and deploy the ward road maintenance crew to execute asphalt patchwork at the earliest.
+        Please inspect the location and deploy the road maintenance crew to execute asphalt patchwork at the earliest.
       </p>
     </div>
     <div class="footer">
@@ -184,9 +220,9 @@ Please inspect and repair this pothole immediately.
     # Send through Gmail SMTP
     ctx = ssl.create_default_context()
     with smtplib.SMTP(cfg.get('smtp_server', 'smtp.gmail.com'), cfg.get('smtp_port', 587), timeout=25) as server:
-        server.ehlo()
+        server.ehlo('localhost')
         server.starttls(context=ctx)
-        server.ehlo()
+        server.ehlo('localhost')
         server.login(sender, password)
         server.send_message(msg)
 

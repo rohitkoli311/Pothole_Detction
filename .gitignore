@@ -20,3 +20,6 @@ backend/uploads/*.jpg
 cloudflared.exe
 *.log
 mobile_link.txt
+
+# Local admin secret & session config (auto-generated on startup)
+backend/admin_config.json

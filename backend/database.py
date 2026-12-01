@@ -75,6 +75,25 @@ def delete_pothole_report(report_id, upload_dir=None):
             pass
     return True
 
+def clear_all_reports(upload_dir=None):
+    """Admin-only: delete all pothole reports and clear all uploaded evidence images."""
+    with con() as c:
+        rows = c.execute('SELECT image_name FROM potholes').fetchall()
+        count = len(rows)
+        c.execute('DELETE FROM potholes')
+        c.commit()
+    removed_files = 0
+    if upload_dir:
+        ud = Path(upload_dir)
+        for p in ud.iterdir():
+            if p.is_file():
+                try:
+                    p.unlink()
+                    removed_files += 1
+                except OSError:
+                    pass
+    return count, removed_files
+
 def get_or_create_user(name):
     name = ' '.join(str(name or '').strip().split())[:30]
     if len(name) < 2: raise ValueError('Enter a display name with at least 2 characters.')

@@ -1,12 +1,17 @@
-import os, uuid, json
+import os, sys, uuid, json, cv2, numpy as np, hashlib, hmac, secrets, time
 from pathlib import Path
+
+BASE = Path(__file__).resolve().parent
+if str(BASE) not in sys.path:
+    sys.path.insert(0, str(BASE))
+
 from flask import Flask, request, jsonify, send_from_directory
 from flask_cors import CORS
 from detector import verify_and_detect_pothole, detect_pothole
-from reporter import send_pothole_complaint, load_email_config, save_email_config
+from reporter import send_pothole_complaint, load_email_config, save_email_config, verify_smtp_credentials
 from database import (init_db, get_or_create_user, get_user, touch_user, update_user_location,
                       update_privacy, get_active_users, add_report, get_reports, cleanup_orphan_uploads,
-                      sync_potholes_with_disk, delete_pothole_report)
+                      sync_potholes_with_disk, delete_pothole_report, clear_all_reports, distance_m)
 
 BASE = Path(__file__).resolve().parent
 FRONTEND = BASE.parent / 'frontend'
@@ -20,6 +25,65 @@ app.config['MAX_CONTENT_LENGTH'] = 12 * 1024 * 1024
 init_db(UPLOAD)
 sync_potholes_with_disk(UPLOAD)
 cleanup_orphan_uploads(UPLOAD)
+
+ADMIN_CFG_PATH = BASE / 'admin_config.json'
+REVOKED_ADMIN_TOKENS = set()
+
+def _load_admin_cfg():
+    default_pw = os.environ.get('ADMIN_PASSWORD', 'Admin@2026')
+    cfg = None
+    if ADMIN_CFG_PATH.exists():
+        try:
+            cfg = json.loads(ADMIN_CFG_PATH.read_text(encoding='utf-8'))
+        except Exception:
+            cfg = None
+    if not isinstance(cfg, dict) or not cfg.get('secret') or not (cfg.get('password_hash') or cfg.get('password')):
+        cfg = {
+            'password_hash': hashlib.sha256(default_pw.encode('utf-8')).hexdigest(),
+            'secret': secrets.token_hex(32)
+        }
+        try:
+            ADMIN_CFG_PATH.write_text(json.dumps(cfg, indent=2), encoding='utf-8')
+        except Exception:
+            pass
+    return cfg
+
+def _verify_admin_password(pw):
+    if not pw:
+        return False
+    cfg = _load_admin_cfg()
+    env_pw = os.environ.get('ADMIN_PASSWORD')
+    if env_pw and hmac.compare_digest(pw, env_pw):
+        return True
+    if cfg.get('password') and hmac.compare_digest(pw, str(cfg['password'])):
+        return True
+    pw_hash = hashlib.sha256(pw.encode('utf-8')).hexdigest()
+    return hmac.compare_digest(pw_hash, str(cfg.get('password_hash', '')))
+
+def _issue_admin_token():
+    cfg = _load_admin_cfg()
+    exp = int(time.time()) + 86400
+    nonce = secrets.token_hex(8)
+    payload = f"{exp}.{nonce}"
+    sig = hmac.new(cfg['secret'].encode('utf-8'), payload.encode('utf-8'), hashlib.sha256).hexdigest()
+    return f"{payload}.{sig}"
+
+def is_admin_request():
+    token = request.headers.get('X-Admin-Token', '').strip()
+    if not token or token in REVOKED_ADMIN_TOKENS:
+        return False
+    parts = token.split('.')
+    if len(parts) != 3:
+        return False
+    exp_s, nonce, sig = parts
+    if not exp_s.isdigit() or int(exp_s) < int(time.time()):
+        return False
+    cfg = _load_admin_cfg()
+    payload = f"{exp_s}.{nonce}"
+    expected = hmac.new(cfg['secret'].encode('utf-8'), payload.encode('utf-8'), hashlib.sha256).hexdigest()
+    return hmac.compare_digest(sig, expected)
+
+_load_admin_cfg()
 
 def current_user():
     raw = request.headers.get('X-User-Id', '').strip()
@@ -98,17 +162,69 @@ def detect():
     save = request.form.get('save', '0') == '1'
     evidence = request.form.get('evidence', '0') == '1'
     source = request.form.get('source', 'mobile')
+    fast_mode = (request.form.get('fast') == '1') or (source != 'upload')
+    speed_kmh = request.form.get('speed_kmh', type=float) or 0.0
+    acc = request.form.get('accel_magnitude', type=float) or 0.0
 
     f = request.files['image']
-    name = str(uuid.uuid4()) + '.jpg'
-    path = UPLOAD / name
-    f.save(path)
 
-    # Run Intelligent AI Verification Filter
-    # min_conf=0.45: rejects random noise, persons, indoor objects, non-asphalt surfaces
-    check = verify_and_detect_pothole(str(path), min_conf=0.45)
+    # Fast path: Live camera preview scanner (save=0).
+    # Process directly in-memory to eliminate disk I/O, file locks, and Windows sync latency.
+    if not (evidence and save):
+        raw_bytes = f.read()
+        nparr = np.frombuffer(raw_bytes, np.uint8)
+        img = cv2.imdecode(nparr, cv2.IMREAD_COLOR)
+        if img is None:
+            return jsonify(error='Invalid image payload'), 400
+
+        check = verify_and_detect_pothole(
+            img,
+            min_conf=0.38,
+            fast_mode=fast_mode,
+            speed_kmh=speed_kmh,
+            accel_magnitude=acc
+        )
+        if not check['is_pothole']:
+            return jsonify(
+                pothole_detected=False,
+                saved=False,
+                confidence=check['confidence'],
+                error=check['reason'],
+                filtered_by_ai=True
+            ), 200
+
+        lat = request.form.get('latitude', type=float)
+        lon = request.form.get('longitude', type=float)
+
+        return jsonify(
+            pothole_detected=True,
+            confidence=check['confidence'],
+            report_id=None,
+            latitude=lat,
+            longitude=lon,
+            accel_magnitude=acc,
+            detections=check['detections'],
+            image_url=None,
+            saved=False,
+            message=check['reason']
+        )
+
+    # Evidence path (save=1 and evidence=1):
+    raw_bytes = f.read()
+    nparr = np.frombuffer(raw_bytes, np.uint8)
+    img = cv2.imdecode(nparr, cv2.IMREAD_COLOR)
+    if img is None:
+        return jsonify(error='Invalid image payload'), 400
+
+    # Run verification filter before committing to database
+    check = verify_and_detect_pothole(
+        img,
+        min_conf=0.38,
+        fast_mode=fast_mode,
+        speed_kmh=speed_kmh,
+        accel_magnitude=acc
+    )
     if not check['is_pothole']:
-        path.unlink(missing_ok=True)
         return jsonify(
             pothole_detected=False,
             saved=False,
@@ -119,58 +235,90 @@ def detect():
 
     confidence = check['confidence']
     detections = check['detections']
+    name = str(uuid.uuid4()) + '.jpg'
+    path = UPLOAD / name
+
+    # Annotate bounding box onto saved evidence photo
+    try:
+        ih, iw = img.shape[:2]
+        annotated = img.copy()
+        for d in detections:
+            x1 = int(d['x1'] * iw)
+            y1 = int(d['y1'] * ih)
+            x2 = int(d['x2'] * iw)
+            y2 = int(d['y2'] * ih)
+            cv2.rectangle(annotated, (x1, y1), (x2, y2), (69, 207, 255), max(3, iw // 300))
+            lbl = f"Pothole {round(d['confidence'] * 100)}%"
+            cv2.putText(annotated, lbl, (x1, max(25, y1 - 8)), cv2.FONT_HERSHEY_SIMPLEX, max(0.5, iw / 1200), (69, 207, 255), 2)
+        cv2.imwrite(str(path), annotated, [cv2.IMWRITE_JPEG_QUALITY, 85])
+    except Exception:
+        # Fallback raw write
+        with open(path, 'wb') as out_f:
+            out_f.write(raw_bytes)
     lat = request.form.get('latitude', type=float)
     lon = request.form.get('longitude', type=float)
     acc = request.form.get('accel_magnitude', type=float) or 0.0
 
-    if evidence and save:
-        # Fallback to user's saved location in database if GPS coordinates were not attached to the form
-        if (lat is None or lon is None) and u:
-            if u.get('latitude') is not None and u.get('longitude') is not None:
-                lat = float(u['latitude'])
-                lon = float(u['longitude'])
+    # Fallback to user's saved location in database if GPS coordinates were not attached to the form
+    if (lat is None or lon is None) and u:
+        if u.get('latitude') is not None and u.get('longitude') is not None:
+            lat = float(u['latitude'])
+            lon = float(u['longitude'])
 
-        reported_by = (request.form.get('display_name') or (u['name'] if u else 'Anonymous rider')).strip()[:60] or 'Anonymous rider'
-        rid, discarded, kept = add_report(confidence, lat, lon, acc, name, source, u['id'] if u else None, reported_by)
-        if discarded:
-            try:
-                (UPLOAD / discarded).unlink(missing_ok=True)
-            except Exception:
-                pass
-        if not kept:
-            path.unlink(missing_ok=True)
+    # Smart fallback for laptops/desktops testing without mobile GPS hardware
+    if lat is None or lon is None:
+        try:
+            from database import con
+            with con() as c:
+                row = c.execute('SELECT latitude, longitude FROM potholes WHERE latitude IS NOT NULL AND longitude IS NOT NULL ORDER BY id DESC LIMIT 1').fetchone()
+                if row and row['latitude'] is not None and row['longitude'] is not None:
+                    lat = float(row['latitude'])
+                    lon = float(row['longitude'])
+                else:
+                    lat = 18.5204
+                    lon = 73.8567
+        except Exception:
+            lat = 18.5204
+            lon = 73.8567
 
-        return jsonify(
-            pothole_detected=True,
-            confidence=confidence,
-            report_id=rid,
-            latitude=lat,
-            longitude=lon,
-            user_name=reported_by,
-            accel_magnitude=acc,
-            image_url=(f'/uploads/{name}' if kept else None),
-            saved=bool(kept),
-            duplicate=not kept,
-            message=check['reason']
-        )
-
-    if evidence:
+    reported_by = (request.form.get('display_name') or (u['name'] if u else 'Anonymous rider')).strip()[:60] or 'Anonymous rider'
+    rid, discarded, kept = add_report(confidence, lat, lon, acc, name, source, u['id'] if u else None, reported_by)
+    if discarded:
+        try:
+            (UPLOAD / discarded).unlink(missing_ok=True)
+        except Exception:
+            pass
+    if not kept:
         path.unlink(missing_ok=True)
-        return jsonify(error='Evidence uploads require save=1.'), 400
 
-    # Live preview / scanner detection frame (not saving)
-    path.unlink(missing_ok=True)
+    complaint_sent = False
+    complaint_msg = None
+    if kept and request.form.get('auto_report') == '1':
+        sender = request.form.get('sender_email')
+        recipient = request.form.get('recipient_email')
+        try:
+            c_res = send_pothole_complaint(rid, sender_email=sender, recipient_email=recipient)
+            complaint_sent = True
+            complaint_msg = f"Official complaint sent to {c_res.get('sent_to')}"
+        except Exception as ce:
+            complaint_sent = False
+            complaint_msg = f"Pothole saved, but email could not be sent: {str(ce)}"
+
     return jsonify(
         pothole_detected=True,
         confidence=confidence,
-        report_id=None,
+        report_id=rid,
         latitude=lat,
         longitude=lon,
+        user_name=reported_by,
         accel_magnitude=acc,
+        image_url=(f'/uploads/{name}' if kept else None),
+        saved=bool(kept),
+        duplicate=not kept,
         detections=detections,
-        image_url=None,
-        saved=False,
-        message=check['reason']
+        message=check['reason'],
+        complaint_sent=complaint_sent,
+        complaint_msg=complaint_msg
     )
 
 @app.get('/reports')
@@ -179,12 +327,62 @@ def reports():
     limit = max(1, min(request.args.get('limit', 100, type=int), 500))
     return jsonify(reports=get_reports(limit=limit, upload_dir=UPLOAD))
 
+@app.get('/potholes/nearby')
+def nearby_potholes():
+    lat = request.args.get('lat', type=float)
+    lon = request.args.get('lon', type=float)
+    radius = max(10.0, min(request.args.get('radius', 150.0, type=float), 5000.0))
+    if lat is None or lon is None:
+        return jsonify(error='lat and lon are required'), 400
+    all_reports = get_reports(limit=300, upload_dir=UPLOAD)
+    matches = []
+    for r in all_reports:
+        rlat, rlon = r.get('latitude'), r.get('longitude')
+        if rlat is None or rlon is None:
+            continue
+        dist = distance_m(lat, lon, float(rlat), float(rlon))
+        if dist <= radius:
+            item = dict(r)
+            item['distance_m'] = round(dist, 1)
+            matches.append(item)
+    matches.sort(key=lambda x: x['distance_m'])
+    return jsonify(nearby=matches, count=len(matches))
+
+@app.post('/admin/login')
+def admin_login():
+    d = request.get_json(silent=True) or {}
+    pw = str(d.get('password', ''))
+    if not _verify_admin_password(pw):
+        return jsonify(error='Invalid admin password.'), 401
+    token = _issue_admin_token()
+    return jsonify(success=True, is_admin=True, token=token)
+
+@app.get('/admin/status')
+def admin_status():
+    return jsonify(is_admin=is_admin_request())
+
+@app.post('/admin/logout')
+def admin_logout():
+    token = request.headers.get('X-Admin-Token', '').strip()
+    if token:
+        REVOKED_ADMIN_TOKENS.add(token)
+    return jsonify(success=True, is_admin=False)
+
 @app.delete('/reports/<int:report_id>')
 def delete_report(report_id):
+    if not is_admin_request():
+        return jsonify(error='Admin access required to delete pothole photos.'), 403
     ok = delete_pothole_report(report_id, UPLOAD)
     if ok:
         return jsonify(success=True, id=report_id)
     return jsonify(error='Report not found'), 404
+
+@app.post('/admin/reports/clear-all')
+def admin_clear_all():
+    if not is_admin_request():
+        return jsonify(error='Admin access required to clear all photos.'), 403
+    removed_reports, removed_files = clear_all_reports(UPLOAD)
+    return jsonify(success=True, removed_reports=removed_reports, removed_files=removed_files)
 
 @app.post('/reports/<int:report_id>/report')
 def report_complaint(report_id):
@@ -205,7 +403,8 @@ def get_email_config():
     cfg = load_email_config()
     return jsonify(
         sender_email=cfg.get('sender_email', ''),
-        default_recipient=cfg.get('default_recipient', 'pmc.roadcomplaints@gmail.com')
+        default_recipient=cfg.get('default_recipient', 'pmc.roadcomplaints@gmail.com'),
+        auto_report_enabled=bool(cfg.get('auto_report_enabled', False))
     )
 
 @app.post('/email/config')
@@ -214,11 +413,22 @@ def update_email_config():
     cfg = load_email_config()
     if 'sender_email' in d: cfg['sender_email'] = d['sender_email'].strip()
     if 'default_recipient' in d: cfg['default_recipient'] = d['default_recipient'].strip()
+    if 'auto_report_enabled' in d: cfg['auto_report_enabled'] = bool(d['auto_report_enabled'])
     save_email_config(cfg)
     return jsonify(ok=True)
 
+@app.post('/email/verify')
+def verify_email():
+    d = request.get_json(silent=True) or {}
+    sender = d.get('sender_email', '').strip()
+    pwd = d.get('app_password', '').replace(" ", "").strip()
+    res = verify_smtp_credentials(sender, password=pwd if pwd else None)
+    return jsonify(res)
+
 @app.post('/reports/cleanup')
 def cleanup_reports():
+    if not is_admin_request():
+        return jsonify(error='Admin access required to clean up photos.'), 403
     removed_records = sync_potholes_with_disk(UPLOAD)
     removed_orphans = cleanup_orphan_uploads(UPLOAD)
     return jsonify(success=True, removed_records=removed_records, removed_orphans=removed_orphans)

@@ -2,7 +2,7 @@
 <html lang="en"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#f6f4ef"><link rel="manifest" href="manifest.json">
-<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"><link rel="stylesheet" href="style.css?v=8">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"><link rel="stylesheet" href="style.css?v=10">
 <title>PotholeAI · Community Map</title>
 <style>
 .map-shell{padding:12px;overflow:hidden}
@@ -82,7 +82,7 @@
   .layer-group{justify-content:flex-start;overflow-x:auto;padding-bottom:4px}
 }
 </style></head><body>
-<header class="top"><a class="brand" href="index.html"><span class="brand-dot"></span>PotholeAI</a><a href="index.html">← Scanner</a></header>
+<header class="top"><a class="brand" href="index.html"><span class="brand-dot"></span>PotholeAI</a><div style="display:flex;align-items:center;gap:14px;"><button id="adminHeaderBtn" onclick="onAdminHeaderClick()" class="layer-pill" title="Admin login to manage/delete photos">🔒 Admin</button><a href="index.html">← Scanner</a></div></header>
 <main>
 <section class="hero map-hero"><div><span class="eyebrow">LIVE MAP · GOOGLE MAPS POWERED</span><h1>Roads around<br><i>your city.</i></h1><p>Real-time Google Maps with your live blue dot, active riders, and user-initiated official Municipal Corporation reporting.</p></div></section>
 <section class="profile-strip card"><div><b>Your display name</b><small>Use the same name as the scanner.</small></div><div class="name-row"><input id="mapName" maxlength="30" placeholder="Your display name"><button id="saveMapName" class="dark-btn">Save</button></div></section>
@@ -95,7 +95,10 @@
       <button id="btnTerrain" onclick="switchLayer('terrain')" class="layer-pill">⛰️ Terrain</button>
       <button id="btnOSM" onclick="switchLayer('osm')" class="layer-pill">🌍 OpenStreetMap</button>
     </div>
-    <button id="myLocation" class="map-pill" style="margin:0;">Center on me ⊙</button>
+    <div style="display:flex;gap:6px;align-items:center;">
+      <button id="testAlertBtn" onclick="window.RiderAlert && window.RiderAlert.previewWarning()" class="layer-pill" style="background:#fef2f2;border-color:#fca5a5;color:#b91c1c;" title="Preview next-rider warning animation">🔔 Test Alert</button>
+      <button id="myLocation" class="map-pill" style="margin:0;">Center on me ⊙</button>
+    </div>
   </div>
   <div id="map"></div>
   <p class="map-note">Powered by Google Maps · Blue pulsing dot is your live GPS location · Yellow markers are verified potholes · Tap any marker to view photo, file a complaint, or navigate in Google Maps.</p>
@@ -105,9 +108,12 @@
 <section class="two-col">
   <section class="card"><div class="section-head"><div><span>Active riders</span><small>Updates every 5 seconds.</small></div></div><div id="riderList" class="feed"></div></section>
   <section class="card">
-    <div class="section-head" style="display:flex;align-items:center;justify-content:space-between;">
+    <div class="section-head" style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
       <div><span>Recent potholes</span><small>Synced with photos & verified by AI.</small></div>
-      <button onclick="cleanupMissing()" class="clean-btn" title="Remove any potholes whose photos were deleted">🧹 Sync & Clean</button>
+      <div id="adminControls" style="display:none;gap:6px;align-items:center;">
+        <button onclick="cleanupMissing()" class="clean-btn" title="Remove any potholes whose photos were deleted">🧹 Sync & Clean</button>
+        <button onclick="clearAllPhotos()" class="clean-btn" style="background:#fee2e2;border-color:#fca5a5;color:#b91c1c;" title="Delete all pothole photos & markers">🗑️ Clear All</button>
+      </div>
     </div>
     <div id="reportList" class="feed"></div>
   </section>
@@ -160,10 +166,38 @@
   </div>
 </div>
 
+<!-- Admin Login Modal -->
+<div id="adminModal" class="modal-overlay" style="display:none;" onclick="if(event.target===this)closeAdminModal()">
+  <div class="modal-card" style="max-width:400px;">
+    <div class="modal-header">
+      <h3>🔐 Admin Access Required</h3>
+      <button onclick="closeAdminModal()" class="close-modal-btn">✕</button>
+    </div>
+    <div class="modal-body">
+      <p style="font-size:12.5px;color:#475569;margin:0 0 12px;line-height:1.45;">
+        Only authorized administrators can delete individual pothole photos or clear map records.
+      </p>
+      <div class="form-group">
+        <label>Admin Password:</label>
+        <input id="adminPasswordInput" type="password" placeholder="Enter admin password" onkeydown="if(event.key==='Enter')submitAdminLogin()" />
+      </div>
+      <div id="adminLoginStatus" class="complaint-status" style="display:none;"></div>
+    </div>
+    <div class="modal-footer">
+      <button onclick="closeAdminModal()" class="cancel-btn">Cancel</button>
+      <button id="adminLoginBtn" onclick="submitAdminLogin()" class="send-complaint-btn" style="background:#0f172a;">
+        🔓 Unlock Admin Controls
+      </button>
+    </div>
+  </div>
+</div>
+
 <footer>PotholeAI · community pothole intelligence</footer>
-<script src="config.js?v=8"></script><script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script><script>
+<script src="config.js?v=12"></script><script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script><script src="rider-alert.js?v=1"></script><script>
 let uid=localStorage.getItem('pothole_user_id');
-const headers=()=>({'ngrok-skip-browser-warning':'true',...(uid?{'X-User-Id':uid}:{})});
+let adminToken=sessionStorage.getItem('pothole_admin_token') || localStorage.getItem('pothole_admin_token') || '';
+let isAdmin = false;
+const headers=()=>({'ngrok-skip-browser-warning':'true',...(uid?{'X-User-Id':uid}:{}),...(adminToken?{'X-Admin-Token':adminToken}:{})});
 const esc=s=>String(s??'').replace(/[&<>"']/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
 
 // 1. Google Maps Tile Layers (100% Free - No API Key Needed)
@@ -254,6 +288,28 @@ let myAccuracyCircle = null;
 let didAutoCenter = false;
 let watchId = null;
 let activeComplaintReportId = null;
+let dangerRingMarker = null;
+
+function setMapDangerHighlight(alertInfo){
+  if(dangerRingMarker){
+    map.removeLayer(dangerRingMarker);
+    dangerRingMarker = null;
+  }
+  if(alertInfo && alertInfo.report && alertInfo.report.latitude != null && alertInfo.report.longitude != null){
+    const r = alertInfo.report;
+    const dangerIcon = L.divIcon({
+      className: '',
+      html: '<div class="pit-danger-ring"></div>',
+      iconSize: [64, 64],
+      iconAnchor: [32, 32]
+    });
+    dangerRingMarker = L.marker([Number(r.latitude), Number(r.longitude)], {
+      icon: dangerIcon,
+      interactive: false,
+      zIndexOffset: 1500
+    }).addTo(map);
+  }
+}
 
 $('mapName').value = localStorage.getItem('pothole_display_name') || '';
 function $(id){ return document.getElementById(id); }
@@ -263,10 +319,12 @@ function onPositionUpdate(p){
   const lat = p.coords.latitude;
   const lon = p.coords.longitude;
   const acc = Math.max(10, Math.min(p.coords.accuracy || 25, 200));
+  const speedKmh = p.coords.speed && p.coords.speed > 0 ? p.coords.speed * 3.6 : 0;
   myPos = [lat, lon];
 
   localStorage.setItem('pothole_lat', lat);
   localStorage.setItem('pothole_lon', lon);
+  if(window.RiderAlert) window.RiderAlert.updatePosition(lat, lon, speedKmh);
 
   const riderName = (localStorage.getItem('pothole_display_name') || $('mapName').value || 'You').trim();
   const popupContent = `
@@ -358,11 +416,109 @@ function zoomTo(lat, lon, id){
 }
 window.zoomTo = zoomTo;
 
+function syncAdminUI(){
+  const btn = $('adminHeaderBtn');
+  const ctrl = $('adminControls');
+  if(btn){
+    if(isAdmin){
+      btn.textContent = '🔓 Admin (Logout)';
+      btn.style.background = '#dcfce7';
+      btn.style.borderColor = '#86efac';
+      btn.style.color = '#166534';
+    } else {
+      btn.textContent = '🔒 Admin';
+      btn.style.background = '';
+      btn.style.borderColor = '';
+      btn.style.color = '';
+    }
+  }
+  if(ctrl) ctrl.style.display = isAdmin ? 'flex' : 'none';
+}
+
+async function verifyAdminSession(){
+  if(!adminToken){ isAdmin = false; syncAdminUI(); return; }
+  try {
+    const r = await fetch(API_BASE + '/admin/status', {headers: headers(), cache: 'no-store'});
+    const d = await r.json();
+    isAdmin = !!d.is_admin;
+    if(!isAdmin){
+      adminToken = '';
+      sessionStorage.removeItem('pothole_admin_token');
+      localStorage.removeItem('pothole_admin_token');
+    }
+  } catch(_) {
+    isAdmin = false;
+  }
+  syncAdminUI();
+}
+
+function onAdminHeaderClick(){
+  if(isAdmin){
+    logoutAdmin();
+  } else {
+    $('adminPasswordInput').value = '';
+    $('adminLoginStatus').style.display = 'none';
+    $('adminModal').style.display = 'flex';
+    setTimeout(()=>$('adminPasswordInput').focus(), 80);
+  }
+}
+window.onAdminHeaderClick = onAdminHeaderClick;
+
+function closeAdminModal(){
+  $('adminModal').style.display = 'none';
+}
+window.closeAdminModal = closeAdminModal;
+
+async function submitAdminLogin(){
+  const pw = $('adminPasswordInput').value;
+  const st = $('adminLoginStatus');
+  if(!pw){
+    st.className = 'complaint-status err';
+    st.textContent = 'Please enter the admin password.';
+    st.style.display = 'block';
+    return;
+  }
+  try {
+    const r = await fetch(API_BASE + '/admin/login', {
+      method: 'POST',
+      headers: {...headers(), 'Content-Type': 'application/json'},
+      body: JSON.stringify({password: pw})
+    });
+    const d = await r.json();
+    if(!r.ok) throw Error(d.error || 'Login failed');
+    adminToken = d.token;
+    sessionStorage.setItem('pothole_admin_token', adminToken);
+    isAdmin = true;
+    closeAdminModal();
+    syncAdminUI();
+    await load();
+  } catch(e) {
+    st.className = 'complaint-status err';
+    st.textContent = '❌ ' + e.message;
+    st.style.display = 'block';
+  }
+}
+window.submitAdminLogin = submitAdminLogin;
+
+async function logoutAdmin(){
+  if(!confirm('Log out of Admin mode? Delete & Clear controls will be locked.')) return;
+  fetch(API_BASE + '/admin/logout', {method: 'POST', headers: headers()}).catch(()=>{});
+  adminToken = '';
+  isAdmin = false;
+  sessionStorage.removeItem('pothole_admin_token');
+  localStorage.removeItem('pothole_admin_token');
+  syncAdminUI();
+  await load();
+}
+
 async function deletePothole(id){
+  if(!isAdmin){ onAdminHeaderClick(); return; }
   if(!confirm('Are you sure you want to permanently delete this pothole from the database and map?')) return;
   try {
     const res = await fetch(API_BASE + '/reports/' + id, {method: 'DELETE', headers: headers()});
-    if(!res.ok) throw Error('Delete request failed');
+    const d = await res.json().catch(()=>({}));
+    if(res.status === 403){ isAdmin = false; syncAdminUI(); throw Error(d.error || 'Admin access required'); }
+    if(!res.ok) throw Error(d.error || 'Delete request failed');
     if(pits[String(id)]){
       map.removeLayer(pits[String(id)]);
       delete pits[String(id)];
@@ -375,9 +531,12 @@ async function deletePothole(id){
 window.deletePothole = deletePothole;
 
 async function cleanupMissing(){
+  if(!isAdmin){ onAdminHeaderClick(); return; }
   try {
     const r = await fetch(API_BASE + '/reports/cleanup', {method: 'POST', headers: headers()});
-    const d = await r.json();
+    const d = await r.json().catch(()=>({}));
+    if(r.status === 403){ isAdmin = false; syncAdminUI(); throw Error(d.error || 'Admin access required'); }
+    if(!r.ok) throw Error(d.error || 'Cleanup failed');
     alert(`Cleaned up ${d.removed_records} marker(s) whose photos were deleted from disk.`);
     await load();
   } catch(e) {
@@ -385,6 +544,22 @@ async function cleanupMissing(){
   }
 }
 window.cleanupMissing = cleanupMissing;
+
+async function clearAllPhotos(){
+  if(!isAdmin){ onAdminHeaderClick(); return; }
+  if(!confirm('ADMIN ACTION: Permanently delete ALL pothole photos and map markers?')) return;
+  try {
+    const r = await fetch(API_BASE + '/admin/reports/clear-all', {method: 'POST', headers: headers()});
+    const d = await r.json().catch(()=>({}));
+    if(r.status === 403){ isAdmin = false; syncAdminUI(); throw Error(d.error || 'Admin access required'); }
+    if(!r.ok) throw Error(d.error || 'Clear all failed');
+    alert(`Cleared ${d.removed_reports} report(s) and ${d.removed_files} photo(s).`);
+    await load();
+  } catch(e) {
+    alert('Clear error: ' + e.message);
+  }
+}
+window.clearAllPhotos = clearAllPhotos;
 
 // --- COMPLAINT REPORTING MODAL LOGIC ---
 function openComplaintModal(reportId){
@@ -561,6 +736,7 @@ async function load(){
     renderRiders(users);
     renderPits(reports);
     renderLists(users, reports);
+    if(window.RiderAlert) window.RiderAlert.updateReports(reports);
   } catch(e){
     $('reportList').innerHTML = '<p class="empty">Backend unavailable. Refreshing…</p>';
     console.error(e);
@@ -595,13 +771,18 @@ function renderRiders(users){
 function renderPits(reports){
   const seen = new Set();
   reports.forEach(r => {
-    if(r.latitude == null || r.longitude == null) return;
+    let rLat = r.latitude, rLon = r.longitude;
+    let isApprox = false;
+    if(rLat == null || rLon == null){
+      rLat = 18.5204; rLon = 73.8567;
+      isApprox = true;
+    }
     const id = String(r.id);
     seen.add(id);
-    const pos = [Number(r.latitude), Number(r.longitude)];
+    const pos = [Number(rLat), Number(rLon)];
     const conf = Math.round(Number(r.confidence || 0) * 100);
     const imgHtml = r.image_name ? `<div style="margin-top:6px;"><img src="/uploads/${r.image_name}" style="width:100%;max-height:160px;object-fit:cover;border-radius:10px;border:1px solid #ddd;" alt="Evidence"></div>` : '';
-    const gmapsUrl = `https://www.google.com/maps/search/?api=1&query=${r.latitude},${r.longitude}`;
+    const gmapsUrl = `https://www.google.com/maps/search/?api=1&query=${rLat},${rLon}`;
 
     const reportedBadge = r.complaint_sent_at ? `<div style="margin-top:6px;padding:3px 8px;background:#dcfce7;color:#15803d;border-radius:6px;font-size:11px;font-weight:700;">✅ Reported to Municipality (${new Date(r.complaint_sent_at).toLocaleDateString()})</div>` : '';
 
@@ -612,7 +793,7 @@ function renderPits(reports){
       <div style="margin-top:5px;">
         <small>${new Date(r.created_at).toLocaleString()}</small><br>
         <small>Reported by <b>${esc(r.user_name || 'Anonymous rider')}</b></small><br>
-        <small style="color:#64748b;">GPS: ${Number(r.latitude).toFixed(5)}, ${Number(r.longitude).toFixed(5)}</small>
+        <small style="color:${isApprox ? '#d97706' : '#64748b'};">${isApprox ? '⚠️ Approximate (device had no GPS)' : 'GPS: ' + Number(rLat).toFixed(5) + ', ' + Number(rLon).toFixed(5)}</small>
       </div>
       <button onclick="openComplaintModal(${r.id})" class="report-btn" title="Send official email complaint to Municipal Corporation">
         🏛️ Report to Municipal Corp
@@ -620,7 +801,7 @@ function renderPits(reports){
       <a href="${gmapsUrl}" target="_blank" rel="noopener noreferrer" class="gmaps-btn" title="Open turn-by-turn navigation in Google Maps">
         📍 Navigate in Google Maps
       </a>
-      <button onclick="deletePothole(${r.id})" class="del-btn">🗑️ Delete this pothole</button>
+      ${isAdmin ? `<button onclick="deletePothole(${r.id})" class="del-btn">🗑️ Delete this pothole</button>` : ''}
     </div>`;
 
     if(pits[id]) pits[id].setLatLng(pos).setPopupContent(popup);
@@ -654,15 +835,23 @@ function renderLists(users, reports){
         <div style="display:flex;align-items:center;gap:4px;" onclick="event.stopPropagation();">
           <button onclick="openComplaintModal(${r.id})" class="report-icon-btn" title="Send official email complaint to Municipal Corporation">🏛️</button>
           ${gmapsUrl ? `<a href="${gmapsUrl}" target="_blank" rel="noopener noreferrer" class="gmaps-icon-btn" title="Open in Google Maps">📍</a>` : ''}
-          <button onclick="deletePothole(${r.id})" class="del-row-btn" title="Delete report">🗑️</button>
+          ${isAdmin ? `<button onclick="deletePothole(${r.id})" class="del-row-btn" title="Delete report">🗑️</button>` : ''}
         </div>
       </div>
     `;
   }).join('') : '<p class="empty">No potholes saved yet. Turn on GPS and start scanning; only verified road potholes are saved.</p>';
 }
 
-// Start live GPS tracking and load initial reports immediately on open
-startLiveTracking();
-load();
-setInterval(load, 5000);
+// Verify admin status, start live GPS tracking, rider hazard alert monitor, and load initial reports immediately on open
+verifyAdminSession().then(()=>{
+  if(window.RiderAlert){
+    window.RiderAlert.init({
+      skipPolling: true,
+      onAlertChange: setMapDangerHighlight
+    });
+  }
+  startLiveTracking();
+  load();
+  setInterval(load, 5000);
+});
 </script></body></html>
