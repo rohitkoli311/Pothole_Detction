@@ -97,7 +97,7 @@ def verify_and_detect_pothole(image_input, min_conf=0.38, fast_mode=False, speed
             'reason': "Image resolution too small."
         }
 
-    max_dim = 640 if fast_mode else 1024
+    max_dim = 768 if fast_mode else 1024
     if max(ih, iw) > max_dim:
         scale = float(max_dim) / max(ih, iw)
         proc_img = cv2.resize(img, (int(iw * scale), int(ih * scale)), interpolation=cv2.INTER_AREA)
@@ -112,7 +112,7 @@ def verify_and_detect_pothole(image_input, min_conf=0.38, fast_mode=False, speed
             proc_img = _deblur_sharpen(proc_img)
 
     # Strict confidence floor to eliminate non-pothole false detections
-    infer_sz = 416 if fast_mode else 512
+    infer_sz = 480 if fast_mode else 512
     effective_min_conf = max(0.38, min_conf)
     if fast_mode and (is_moving_fast or has_road_jolt):
         effective_min_conf = 0.35
@@ -175,8 +175,8 @@ def verify_and_detect_pothole(image_input, min_conf=0.38, fast_mode=False, speed
         if bw > 0.92 or bh > 0.92 or area > 0.75 or area < 0.0012:
             continue
 
-        # Accommodate real pothole aspect ratios
-        if ar < 0.12 or ar > 10.0:
+        # Accommodate real pothole aspect ratios (including portrait phone frames seeing wide lane potholes)
+        if ar < 0.08 or ar > 14.0:
             continue
 
         # Reject sky/ceiling artifacts
@@ -198,8 +198,8 @@ def verify_and_detect_pothole(image_input, min_conf=0.38, fast_mode=False, speed
 
             gray = cv2.cvtColor(roi, cv2.COLOR_BGR2GRAY)
             std_gray = float(np.std(gray))
-            # Real potholes have strong contrast/depth variation; blocks flat shadows, smooth walls, plain mats
-            if std_gray < 20.0:
+            # Real potholes have contrast/depth variation; blocks flat shadows, smooth walls, plain mats
+            if std_gray < 14.0:
                 continue
 
             edge_density = float(np.mean(cv2.Canny(gray, 50, 150) > 0))
