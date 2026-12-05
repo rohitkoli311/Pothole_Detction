@@ -9,6 +9,7 @@ from flask import Flask, request, jsonify, send_from_directory
 from flask_cors import CORS
 from detector import verify_and_detect_pothole, detect_pothole, MODEL_INFO
 from reporter import send_pothole_complaint, load_email_config, save_email_config, verify_smtp_credentials
+from router import geocode_place, plan_safest_routes
 from database import (init_db, get_or_create_user, get_user, touch_user, update_user_location,
                       update_privacy, get_active_users, add_report, get_reports, cleanup_orphan_uploads,
                       sync_potholes_with_disk, delete_pothole_report, clear_all_reports, distance_m)
@@ -347,6 +348,58 @@ def nearby_potholes():
             matches.append(item)
     matches.sort(key=lambda x: x['distance_m'])
     return jsonify(nearby=matches, count=len(matches))
+
+@app.get('/geocode')
+def geocode():
+    q = request.args.get('q', '').strip()
+    if len(q) < 2:
+        return jsonify(results=[])
+    return jsonify(results=geocode_place(q))
+
+@app.post('/route/suggest')
+def route_suggest():
+    data = request.get_json(silent=True) or {}
+    start_lat = data.get('start_lat')
+    start_lon = data.get('start_lon')
+    end_lat = data.get('end_lat')
+    end_lon = data.get('end_lon')
+    start_name = data.get('start_query', '')
+    end_name = data.get('end_query', '')
+
+    if (start_lat is None or start_lon is None) and start_name:
+        res = geocode_place(start_name)
+        if not res:
+            return jsonify(error=f"Could not find starting place: {start_name}"), 400
+        start_lat, start_lon = res[0]['lat'], res[0]['lon']
+        start_name = res[0]['name']
+
+    if (end_lat is None or end_lon is None) and end_name:
+        res = geocode_place(end_name)
+        if not res:
+            return jsonify(error=f"Could not find destination: {end_name}"), 400
+        end_lat, end_lon = res[0]['lat'], res[0]['lon']
+        end_name = res[0]['name']
+
+    if None in (start_lat, start_lon, end_lat, end_lon):
+        return jsonify(error='Please select both a starting point and a destination.'), 400
+
+    try:
+        corridor_m = float(data.get('corridor_m', 38.0))
+        plan = plan_safest_routes(
+            float(start_lat), float(start_lon),
+            float(end_lat), float(end_lon),
+            corridor_m=max(15.0, min(corridor_m, 150.0)),
+            upload_dir=UPLOAD
+        )
+        return jsonify(
+            start={'lat': float(start_lat), 'lon': float(start_lon), 'name': start_name or 'Start Point'},
+            end={'lat': float(end_lat), 'lon': float(end_lon), 'name': end_name or 'Destination'},
+            **plan
+        )
+    except ValueError as ve:
+        return jsonify(error=str(ve)), 400
+    except Exception as e:
+        return jsonify(error=f"Routing error: {str(e)}"), 500
 
 @app.post('/admin/login')
 def admin_login():

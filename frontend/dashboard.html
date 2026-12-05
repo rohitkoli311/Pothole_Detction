@@ -72,7 +72,34 @@
 .complaint-status.ok{background:#dcfce7;color:#15803d;border:1px solid #bbf7d0}
 .complaint-status.err{background:#fee2e2;color:#b91c1c;border:1px solid #fecaca}
 
+/* Safest Route Planner UI */
+.route-panel{background:#f8fafc;border:1px solid #e2e8f0;border-radius:14px;padding:12px 14px;margin-bottom:12px}
+.route-grid{display:grid;grid-template-columns:1fr 1fr auto;gap:8px;align-items:center}
+.route-field{display:flex;gap:5px;align-items:center;background:#fff;border:1px solid #cbd5e1;border-radius:10px;padding:4px 6px 4px 10px}
+.route-field input{border:none;outline:none;font:inherit;font-size:13px;width:100%;min-width:0;background:transparent}
+.pick-btn{background:#f1f5f9;border:1px solid #cbd5e1;border-radius:7px;padding:5px 8px;font-size:11px;font-weight:700;color:#334155;cursor:pointer;white-space:nowrap}
+.pick-btn:hover{background:#e2e8f0}
+.pick-btn.picking{background:#dbeafe;border-color:#2563eb;color:#1d4ed8}
+.route-go-btn{background:#16a34a;color:#fff;border:none;border-radius:10px;padding:9px 14px;font-size:13px;font-weight:800;cursor:pointer;white-space:nowrap}
+.route-go-btn:hover{background:#15803d}
+.route-go-btn:disabled{background:#94a3b8;cursor:not-allowed}
+.route-clear-btn{background:#e2e8f0;color:#334155;border:none;border-radius:10px;padding:9px 11px;font-size:12px;font-weight:700;cursor:pointer}
+.route-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:8px;margin-top:10px}
+.route-card{background:#fff;border:2px solid #cbd5e1;border-radius:11px;padding:10px 12px;cursor:pointer;transition:all .15s}
+.route-card:hover{border-color:#64748b}
+.route-card.safest{border-color:#16a34a;background:#f0fdf4}
+.route-card.selected{box-shadow:0 0 0 3px rgba(22,163,74,.22)}
+.route-card.warn-selected{border-color:#dc2626;box-shadow:0 0 0 3px rgba(220,38,38,.18)}
+.pothole-badge{display:inline-flex;align-items:center;gap:4px;padding:3px 9px;border-radius:99px;font-size:12px;font-weight:800}
+.pothole-badge.zero{background:#dcfce7;color:#15803d}
+.pothole-badge.low{background:#fef3c7;color:#b45309}
+.pothole-badge.high{background:#fee2e2;color:#b91c1c}
+.route-pin-a,.route-pin-b{width:28px;height:28px;border-radius:50%;color:#fff;font-weight:900;font-size:13px;display:flex;align-items:center;justify-content:center;border:3px solid #fff;box-shadow:0 3px 10px rgba(0,0,0,.35)}
+.route-pin-a{background:#16a34a}
+.route-pin-b{background:#dc2626}
+
 @media(max-width:750px){
+  .route-grid{grid-template-columns:1fr}
   .profile-strip{margin:12px 18px;display:block}
   .profile-strip .name-row{display:flex;margin-top:10px}
   .profile-strip .name-row input{flex:1;width:100%;min-width:0}
@@ -99,6 +126,30 @@
       <button id="testAlertBtn" onclick="window.RiderAlert && window.RiderAlert.previewWarning()" class="layer-pill" style="background:#fef2f2;border-color:#fca5a5;color:#b91c1c;" title="Preview next-rider warning animation">🔔 Test Alert</button>
       <button id="myLocation" class="map-pill" style="margin:0;">Center on me ⊙</button>
     </div>
+  </div>
+  <div class="route-panel">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;gap:8px;flex-wrap:wrap;">
+      <b style="font-size:13px;color:#0f172a;">🛣️ Safest Route Finder (Least Potholes)</b>
+      <small id="routeHint" style="color:#64748b;font-size:11.5px;">Enter places or tap Pick A / Pick B and click the map</small>
+    </div>
+    <div class="route-grid">
+      <div class="route-field">
+        <span style="font-weight:800;color:#16a34a;font-size:12px;">A</span>
+        <input id="routeStartInput" placeholder="Start (e.g. Katraj, Pune)" onkeydown="if(event.key==='Enter')findSafestRoute()" />
+        <button type="button" onclick="useMyGpsForStart()" class="pick-btn" title="Use your live blue dot GPS">🎯 GPS</button>
+        <button type="button" id="pickStartBtn" onclick="startMapPick('start')" class="pick-btn" title="Click on map to set Start point">📌 Pick A</button>
+      </div>
+      <div class="route-field">
+        <span style="font-weight:800;color:#dc2626;font-size:12px;">B</span>
+        <input id="routeEndInput" placeholder="Destination (e.g. Swargate, Pune)" onkeydown="if(event.key==='Enter')findSafestRoute()" />
+        <button type="button" id="pickEndBtn" onclick="startMapPick('end')" class="pick-btn" title="Click on map to set Destination">📌 Pick B</button>
+      </div>
+      <div style="display:flex;gap:6px;">
+        <button id="findRouteBtn" type="button" onclick="findSafestRoute()" class="route-go-btn">🛣️ Find Best Path</button>
+        <button id="clearRouteBtn" type="button" onclick="clearPlannedRoutes()" class="route-clear-btn" style="display:none;">Clear</button>
+      </div>
+    </div>
+    <div id="routeResults" class="route-cards" style="display:none;"></div>
   </div>
   <div id="map"></div>
   <p class="map-note">Powered by Google Maps · Blue pulsing dot is your live GPS location · Yellow markers are verified potholes · Tap any marker to view photo, file a complaint, or navigate in Google Maps.</p>
@@ -239,7 +290,7 @@ L.control.zoom({position: 'bottomright'}).addTo(map);
 let currentLayer = googleStreets;
 function switchLayer(type){
   map.removeLayer(currentLayer);
-  document.querySelectorAll('.layer-pill').forEach(b => b.classList.remove('active'));
+  document.querySelectorAll('.layer-group .layer-pill').forEach(b => b.classList.remove('active'));
   if(type === 'sat'){
     currentLayer = googleHybrid;
     $('btnSat').classList.add('active');
@@ -843,6 +894,247 @@ function renderLists(users, reports){
 }
 
 // Verify admin status, start live GPS tracking, rider hazard alert monitor, and load initial reports immediately on open
+// --- SAFEST ROUTE (LEAST POTHOLES) PLANNER ---
+let routeStartCoord = null;
+let routeEndCoord = null;
+let pickingMode = null;
+let plannedRoutes = [];
+let selectedRouteIdx = 0;
+let routeLayersGroup = L.layerGroup().addTo(map);
+let routeStartMarker = null;
+let routeEndMarker = null;
+
+function setPickUI(){
+  $('pickStartBtn').classList.toggle('picking', pickingMode === 'start');
+  $('pickEndBtn').classList.toggle('picking', pickingMode === 'end');
+  map.getContainer().style.cursor = pickingMode ? 'crosshair' : '';
+  if(pickingMode === 'start') $('routeHint').textContent = 'Click anywhere on the map to set Start Point (A)...';
+  else if(pickingMode === 'end') $('routeHint').textContent = 'Click anywhere on the map to set Destination (B)...';
+  else $('routeHint').textContent = 'Enter places or tap Pick A / Pick B and click the map';
+}
+
+function startMapPick(mode){
+  pickingMode = (pickingMode === mode) ? null : mode;
+  setPickUI();
+}
+window.startMapPick = startMapPick;
+
+function useMyGpsForStart(){
+  if(myPos){
+    routeStartCoord = {lat: myPos[0], lon: myPos[1]};
+    $('routeStartInput').value = `${myPos[0].toFixed(5)}, ${myPos[1].toFixed(5)}`;
+    placeEndpointMarker('start', myPos[0], myPos[1]);
+  } else {
+    alert('Waiting for GPS location. Turn Location ON or click Pick A to select on the map.');
+  }
+}
+window.useMyGpsForStart = useMyGpsForStart;
+
+function placeEndpointMarker(kind, lat, lon){
+  const pos = [lat, lon];
+  if(kind === 'start'){
+    if(routeStartMarker) map.removeLayer(routeStartMarker);
+    routeStartMarker = L.marker(pos, {
+      icon: L.divIcon({className:'', html:'<div class="route-pin-a">A</div>', iconSize:[28,28], iconAnchor:[14,14]}),
+      zIndexOffset: 1800
+    }).addTo(map).bindPopup('<b>Start Point (A)</b>');
+  } else {
+    if(routeEndMarker) map.removeLayer(routeEndMarker);
+    routeEndMarker = L.marker(pos, {
+      icon: L.divIcon({className:'', html:'<div class="route-pin-b">B</div>', iconSize:[28,28], iconAnchor:[14,14]}),
+      zIndexOffset: 1800
+    }).addTo(map).bindPopup('<b>Destination (B)</b>');
+  }
+  $('clearRouteBtn').style.display = 'inline-block';
+}
+
+map.on('click', (e)=>{
+  if(!pickingMode) return;
+  const {lat, lng} = e.latlng;
+  if(pickingMode === 'start'){
+    routeStartCoord = {lat, lon: lng};
+    $('routeStartInput').value = `${lat.toFixed(5)}, ${lng.toFixed(5)}`;
+    placeEndpointMarker('start', lat, lng);
+  } else {
+    routeEndCoord = {lat, lon: lng};
+    $('routeEndInput').value = `${lat.toFixed(5)}, ${lng.toFixed(5)}`;
+    placeEndpointMarker('end', lat, lng);
+  }
+  pickingMode = null;
+  setPickUI();
+});
+
+function clearPlannedRoutes(){
+  pickingMode = null;
+  setPickUI();
+  routeStartCoord = null;
+  routeEndCoord = null;
+  plannedRoutes = [];
+  routeLayersGroup.clearLayers();
+  if(routeStartMarker){ map.removeLayer(routeStartMarker); routeStartMarker = null; }
+  if(routeEndMarker){ map.removeLayer(routeEndMarker); routeEndMarker = null; }
+  $('routeStartInput').value = '';
+  $('routeEndInput').value = '';
+  $('routeResults').style.display = 'none';
+  $('routeResults').innerHTML = '';
+  $('clearRouteBtn').style.display = 'none';
+}
+window.clearPlannedRoutes = clearPlannedRoutes;
+
+function drawPlannedRoutes(){
+  routeLayersGroup.clearLayers();
+  if(!plannedRoutes.length) return;
+
+  // Draw unselected routes first underneath
+  plannedRoutes.forEach((rt, idx)=>{
+    if(idx === selectedRouteIdx) return;
+    const isBest = rt.recommended;
+    const poly = L.polyline(rt.coordinates, {
+      color: isBest ? '#16a34a' : '#ef4444',
+      weight: 4,
+      opacity: 0.55,
+      dashArray: '8, 7'
+    }).addTo(routeLayersGroup);
+    poly.on('click', ()=>selectRoute(idx));
+  });
+
+  // Draw selected route prominently on top
+  const sel = plannedRoutes[selectedRouteIdx];
+  const mainColor = sel.recommended ? '#16a34a' : (sel.pothole_count > 0 ? '#dc2626' : '#1a73e8');
+  L.polyline(sel.coordinates, {
+    color: '#ffffff',
+    weight: 9,
+    opacity: 0.85
+  }).addTo(routeLayersGroup);
+  L.polyline(sel.coordinates, {
+    color: mainColor,
+    weight: 6,
+    opacity: 0.95
+  }).addTo(routeLayersGroup);
+
+  // Highlight potholes sitting on the selected route
+  (sel.potholes || []).forEach(p=>{
+    L.circle([p.latitude, p.longitude], {
+      radius: 28,
+      color: '#dc2626',
+      fillColor: '#ef4444',
+      fillOpacity: 0.25,
+      weight: 2,
+      interactive: false
+    }).addTo(routeLayersGroup);
+  });
+
+  renderRouteCards();
+}
+
+function selectRoute(idx){
+  selectedRouteIdx = idx;
+  drawPlannedRoutes();
+  const sel = plannedRoutes[idx];
+  if(sel && sel.coordinates && sel.coordinates.length){
+    map.fitBounds(L.latLngBounds(sel.coordinates), {padding: [45, 45]});
+  }
+}
+window.selectRoute = selectRoute;
+
+function renderRouteCards(){
+  const box = $('routeResults');
+  if(!plannedRoutes.length){ box.style.display = 'none'; return; }
+  box.style.display = 'grid';
+  box.innerHTML = plannedRoutes.map((rt, idx)=>{
+    const isSel = (idx === selectedRouteIdx);
+    const cls = ['route-card'];
+    if(rt.recommended) cls.push('safest');
+    if(isSel) cls.push(rt.recommended ? 'selected' : 'warn-selected');
+    const pCls = rt.pothole_count === 0 ? 'zero' : (rt.pothole_count <= 2 ? 'low' : 'high');
+    const pText = rt.pothole_count === 1 ? '1 Pothole' : `${rt.pothole_count} Potholes`;
+    return `
+      <div class="${cls.join(' ')}" onclick="selectRoute(${idx})">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:5px;">
+          <b style="font-size:13px;color:#0f172a;">${rt.recommended ? '✅ Best Route' : 'Route ' + rt.rank}</b>
+          <span class="pothole-badge ${pCls}">🕳️ ${pText}</span>
+        </div>
+        <div style="font-size:12px;color:#334155;font-weight:600;margin-bottom:4px;">
+          ${rt.distance_km} km · ~${rt.duration_min} min
+        </div>
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
+          <small style="color:${rt.recommended ? '#15803d' : '#b91c1c'};font-weight:700;font-size:11px;">${esc(rt.badge)}</small>
+          <a href="${rt.google_maps_url}" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation();" style="font-size:11px;font-weight:700;color:#1a73e8;text-decoration:none;">Google Maps ↗</a>
+        </div>
+      </div>
+    `;
+  }).join('');
+}
+
+async function findSafestRoute(){
+  const startTxt = $('routeStartInput').value.trim();
+  const endTxt = $('routeEndInput').value.trim();
+  if(!startTxt && !routeStartCoord){
+    if(myPos){
+      useMyGpsForStart();
+    } else {
+      alert('Please enter a Start place or click Pick A on the map.');
+      $('routeStartInput').focus();
+      return;
+    }
+  }
+  if(!endTxt && !routeEndCoord){
+    alert('Please enter a Destination or click Pick B on the map.');
+    $('routeEndInput').focus();
+    return;
+  }
+
+  const btn = $('findRouteBtn');
+  btn.disabled = true;
+  btn.textContent = '⏳ Analyzing roads...';
+
+  try {
+    const payload = {};
+    // Prefer exact picked/GPS coordinates if input matches coordinates, else geocode text
+    if(routeStartCoord && startTxt === `${routeStartCoord.lat.toFixed(5)}, ${routeStartCoord.lon.toFixed(5)}`){
+      payload.start_lat = routeStartCoord.lat;
+      payload.start_lon = routeStartCoord.lon;
+    } else {
+      payload.start_query = startTxt || `${routeStartCoord.lat},${routeStartCoord.lon}`;
+    }
+
+    if(routeEndCoord && endTxt === `${routeEndCoord.lat.toFixed(5)}, ${routeEndCoord.lon.toFixed(5)}`){
+      payload.end_lat = routeEndCoord.lat;
+      payload.end_lon = routeEndCoord.lon;
+    } else {
+      payload.end_query = endTxt || `${routeEndCoord.lat},${routeEndCoord.lon}`;
+    }
+
+    const r = await fetch(API_BASE + '/route/suggest', {
+      method: 'POST',
+      headers: {...headers(), 'Content-Type': 'application/json'},
+      body: JSON.stringify(payload)
+    });
+    const d = await r.json();
+    if(!r.ok) throw Error(d.error || 'Could not analyze routes');
+
+    routeStartCoord = {lat: d.start.lat, lon: d.start.lon};
+    routeEndCoord = {lat: d.end.lat, lon: d.end.lon};
+    placeEndpointMarker('start', d.start.lat, d.start.lon);
+    placeEndpointMarker('end', d.end.lat, d.end.lon);
+
+    plannedRoutes = d.routes || [];
+    selectedRouteIdx = 0;
+    drawPlannedRoutes();
+    if(plannedRoutes.length && plannedRoutes[0].coordinates.length){
+      const allPts = plannedRoutes.flatMap(rt => rt.coordinates);
+      map.fitBounds(L.latLngBounds(allPts), {padding: [45, 45]});
+    }
+    $('clearRouteBtn').style.display = 'inline-block';
+  } catch(e) {
+    alert('Route error: ' + e.message);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = '🛣️ Find Best Path';
+  }
+}
+window.findSafestRoute = findSafestRoute;
+
 verifyAdminSession().then(()=>{
   if(window.RiderAlert){
     window.RiderAlert.init({
