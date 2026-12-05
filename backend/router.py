@@ -60,7 +60,7 @@ def _photon_search(q, bias_lat, bias_lon):
             PHOTON_URL,
             params={"q": q, "lat": bias_lat, "lon": bias_lon, "limit": 5},
             headers=REQ_HEADERS,
-            timeout=5,
+            timeout=(2.5, 3.5),
         )
         if r.status_code != 200:
             return []
@@ -98,7 +98,7 @@ def _arcgis_search(q, bias_lat, bias_lon):
                 "outFields": "PlaceName,Place_addr,City,Region",
             },
             headers=REQ_HEADERS,
-            timeout=5,
+            timeout=(2.5, 3.5),
         )
         if r.status_code != 200:
             return []
@@ -131,7 +131,7 @@ def _nominatim_search(q, bias_lat=None, bias_lon=None):
         params = {"q": q, "format": "json", "limit": 4}
         if bias_lat is not None and bias_lon is not None:
             params["viewbox"] = f"{bias_lon - 0.5},{bias_lat + 0.5},{bias_lon + 0.5},{bias_lat - 0.5}"
-        r = requests.get(NOMINIM_URL, params=params, headers=REQ_HEADERS, timeout=6)
+        r = requests.get(NOMINIM_URL, params=params, headers=REQ_HEADERS, timeout=(2.5, 4.0))
         if r.status_code != 200:
             return []
         out = []
@@ -211,12 +211,20 @@ def geocode_place(query, bias_lat=18.5204, bias_lon=73.8567):
         if not dup:
             dedup.append(item)
 
-    # Prefer results closer to the user's current city/GPS region
-    dedup.sort(key=lambda it: (
-        0 if _dist_deg_sq(it["lat"], it["lon"], b_lat, b_lon) < 1.5 else 1,
-        0 if it.get("source") == "arcgis" else (1 if it.get("source") == "photon" else 2),
-        _dist_deg_sq(it["lat"], it["lon"], b_lat, b_lon)
-    ))
+    # Score by how well place title/name matches query keywords AND proximity to user's region
+    q_words = [w.lower() for w in re.split(r"[\s,.-]+", norm_q) if len(w) >= 3 and w.lower() not in {"the", "and", "near", "road"}]
+    lead_word = q_words[0] if q_words else ""
+
+    def _rank_key(it):
+        name_l = it.get("name", "").lower()
+        title_l = it.get("title", "").lower()
+        token_hits = sum(1 for w in q_words if w in name_l)
+        lead_hit = 1 if (lead_word and lead_word in title_l) else 0
+        dsq = _dist_deg_sq(it["lat"], it["lon"], b_lat, b_lon)
+        is_local = 1 if dsq < 1.5 else 0
+        return (-is_local, -lead_hit, -token_hits, dsq)
+
+    dedup.sort(key=_rank_key)
 
     results = dedup[:6]
     if results:
