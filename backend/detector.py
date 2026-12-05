@@ -1,8 +1,10 @@
 import os
+import urllib.request
 import cv2
 import numpy as np
 from pathlib import Path
 import torch
+import ultralytics
 from ultralytics import YOLO
 
 # Optimize PyTorch CPU execution
@@ -11,13 +13,39 @@ if not torch.cuda.is_available():
     torch.set_num_threads(min(4, cpus))
 
 BASE = Path(__file__).resolve().parent.parent
-MODEL_PATH = Path(os.environ.get('MODEL_PATH', BASE / 'models' / 'best.pt'))
-COCO_MODEL_PATH = BASE / 'models' / 'yolov8n.pt'
-if not COCO_MODEL_PATH.exists():
+_YOLO26_POTHOLE = BASE / 'models' / 'yolo26_best.pt'
+_LEGACY_POTHOLE = BASE / 'models' / 'best.pt'
+_YOLO26_POTHOLE_URL = "https://huggingface.co/mfranzon/pothole-yolo26/resolve/main/best.pt"
+
+if not _YOLO26_POTHOLE.exists() and not os.environ.get('MODEL_PATH'):
+    try:
+        _YOLO26_POTHOLE.parent.mkdir(parents=True, exist_ok=True)
+        print(f"Downloading YOLO26 pothole weights to {_YOLO26_POTHOLE}...", flush=True)
+        urllib.request.urlretrieve(_YOLO26_POTHOLE_URL, str(_YOLO26_POTHOLE))
+    except Exception as _dl_err:
+        print(f"YOLO26 download skipped ({_dl_err}), falling back to best.pt", flush=True)
+
+MODEL_PATH = Path(os.environ.get('MODEL_PATH', _YOLO26_POTHOLE if _YOLO26_POTHOLE.exists() else _LEGACY_POTHOLE))
+
+_YOLO26_COCO = BASE / 'models' / 'yolo26n.pt'
+_LEGACY_COCO = BASE / 'models' / 'yolov8n.pt'
+if _YOLO26_COCO.exists():
+    COCO_MODEL_PATH = _YOLO26_COCO
+elif _LEGACY_COCO.exists():
+    COCO_MODEL_PATH = _LEGACY_COCO
+else:
     COCO_MODEL_PATH = BASE / 'yolov8n.pt'
 
 pothole_model = YOLO(str(MODEL_PATH))
 coco_model = YOLO(str(COCO_MODEL_PATH)) if COCO_MODEL_PATH.exists() else None
+
+ACTIVE_MODEL_NAME = "YOLO26" if "yolo26" in MODEL_PATH.name.lower() else "YOLO"
+MODEL_INFO = {
+    "engine": ACTIVE_MODEL_NAME,
+    "pothole_weights": MODEL_PATH.name,
+    "coco_weights": COCO_MODEL_PATH.name if COCO_MODEL_PATH.exists() else None,
+    "ultralytics": ultralytics.__version__,
+}
 
 # Non-road subjects that indicate an indoor/personal scene when dominant:
 # Note: 'laptop', 'tv', and 'cell phone' are intentionally omitted so pothole photos on screens can still be tested.
@@ -117,15 +145,14 @@ def verify_and_detect_pothole(image_input, min_conf=0.38, fast_mode=False, speed
     if fast_mode and (is_moving_fast or has_road_jolt):
         effective_min_conf = 0.35
 
-    # 2. Primary Pothole Inference
+    # 2. Primary Pothole Inference (YOLO26 end-to-end NMS-free architecture)
     try:
         with torch.inference_mode():
             results = pothole_model(
                 proc_img,
                 verbose=False,
                 imgsz=infer_sz,
-                conf=max(0.28, effective_min_conf - 0.05),
-                iou=0.45
+                conf=max(0.28, effective_min_conf - 0.05)
             )
     except Exception as e:
         return {

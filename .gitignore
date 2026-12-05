@@ -1,4 +1,4 @@
-# Virtual Environment (1.8 GB AI runtime)
+i # Virtual Environment (1.8 GB AI runtime)
 backend/.venv/
 .venv/
 env/
@@ -23,3 +23,6 @@ mobile_link.txt
 
 # Local admin secret & session config (auto-generated on startup)
 backend/admin_config.json
+
+# Large YOLO26m weights (42 MB; auto-downloaded from Hugging Face on first run if absent)
+models/yolo26_best.pt

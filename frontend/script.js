@@ -183,7 +183,7 @@ async function boot(){
       }
     }
   } catch(_) {}
-  try { const r=await fetch(API_BASE+'/health',{headers:{'ngrok-skip-browser-warning':'true'},cache:'no-store'}); if(!r.ok)throw Error(); $('server').textContent='● AI online'; $('server').classList.add('ok'); }
+  try { const r=await fetch(API_BASE+'/health',{headers:{'ngrok-skip-browser-warning':'true'},cache:'no-store'}); if(!r.ok)throw Error(); const hd=await r.json().catch(()=>({})); $('server').textContent='● '+(hd.engine||'AI')+' online'; $('server').classList.add('ok'); }
   catch { $('server').textContent='● Backend offline'; }
 
   fetch(API_BASE+'/email/config', {headers:headers()}).then(r=>r.json()).then(cfg=>{

@@ -7,7 +7,7 @@ if str(BASE) not in sys.path:
 
 from flask import Flask, request, jsonify, send_from_directory
 from flask_cors import CORS
-from detector import verify_and_detect_pothole, detect_pothole
+from detector import verify_and_detect_pothole, detect_pothole, MODEL_INFO
 from reporter import send_pothole_complaint, load_email_config, save_email_config, verify_smtp_credentials
 from database import (init_db, get_or_create_user, get_user, touch_user, update_user_location,
                       update_privacy, get_active_users, add_report, get_reports, cleanup_orphan_uploads,
@@ -97,7 +97,7 @@ def home():
 
 @app.get('/health')
 def health():
-    return jsonify(status='ok')
+    return jsonify(status='ok', **MODEL_INFO)
 
 @app.post('/user')
 def user():
