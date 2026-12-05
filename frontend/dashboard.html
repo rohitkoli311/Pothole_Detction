@@ -72,21 +72,65 @@
 .complaint-status.ok{background:#dcfce7;color:#15803d;border:1px solid #bbf7d0}
 .complaint-status.err{background:#fee2e2;color:#b91c1c;border:1px solid #fecaca}
 
-/* Safest Route Planner UI */
-.route-panel{background:#f8fafc;border:1px solid #e2e8f0;border-radius:14px;padding:12px 14px;margin-bottom:12px}
-.route-grid{display:grid;grid-template-columns:1fr 1fr auto;gap:8px;align-items:center}
-.route-field{display:flex;gap:5px;align-items:center;background:#fff;border:1px solid #cbd5e1;border-radius:10px;padding:4px 6px 4px 10px}
-.route-field input{border:none;outline:none;font:inherit;font-size:13px;width:100%;min-width:0;background:transparent}
-.pick-btn{background:#f1f5f9;border:1px solid #cbd5e1;border-radius:7px;padding:5px 8px;font-size:11px;font-weight:700;color:#334155;cursor:pointer;white-space:nowrap}
-.pick-btn:hover{background:#e2e8f0}
-.pick-btn.picking{background:#dbeafe;border-color:#2563eb;color:#1d4ed8}
-.route-go-btn{background:#16a34a;color:#fff;border:none;border-radius:10px;padding:9px 14px;font-size:13px;font-weight:800;cursor:pointer;white-space:nowrap}
-.route-go-btn:hover{background:#15803d}
-.route-go-btn:disabled{background:#94a3b8;cursor:not-allowed}
-.route-clear-btn{background:#e2e8f0;color:#334155;border:none;border-radius:10px;padding:9px 11px;font-size:12px;font-weight:700;cursor:pointer}
-.route-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:8px;margin-top:10px}
-.route-card{background:#fff;border:2px solid #cbd5e1;border-radius:11px;padding:10px 12px;cursor:pointer;transition:all .15s}
-.route-card:hover{border-color:#64748b}
+/* Google Maps Floating Map Canvas & Directions UI */
+.map-shell{padding:0!important;overflow:hidden;position:relative;border-radius:22px!important;border:1px solid #d5d9df!important;box-shadow:0 14px 40px rgba(15,23,42,.12)!important}
+.map-stage{position:relative;width:100%;height:clamp(540px,76vh,800px);background:#e5e7eb}
+#map{height:100%;width:100%;border-radius:0;z-index:1}
+
+.gm-float-card{position:absolute;top:14px;left:14px;width:min(385px,calc(100% - 28px));z-index:800;background:#fff;border-radius:16px;box-shadow:0 6px 24px rgba(0,0,0,.18);padding:10px 12px;box-sizing:border-box;font-family:inherit}
+.gm-card-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px}
+.gm-card-title{font-size:12px;font-weight:800;color:#1a73e8;display:flex;align-items:center;gap:6px;letter-spacing:.2px}
+.gm-collapse-btn{background:#f1f5f9;border:none;border-radius:99px;padding:4px 9px;font-size:11px;font-weight:700;color:#475569;cursor:pointer}
+.gm-inputs-wrap{display:flex;align-items:center;gap:8px}
+.gm-dots-col{display:flex;flex-direction:column;align-items:center;gap:4px;padding:6px 0}
+.gm-dot-a{width:11px;height:11px;border-radius:50%;border:3px solid #1a73e8;background:#fff}
+.gm-dot-line{width:2px;height:20px;border-left:2px dotted #94a3b8}
+.gm-dot-b{width:12px;height:12px;border-radius:50%;background:#ea4335;border:2px solid #fff;box-shadow:0 1px 3px rgba(0,0,0,.3)}
+.gm-fields-col{flex:1;min-width:0;display:flex;flex-direction:column;gap:6px}
+.gm-input-box{position:relative;display:flex;align-items:center;background:#f8fafc;border:1px solid #cbd5e1;border-radius:10px;padding:0 8px;transition:border-color .15s,background .15s}
+.gm-input-box:focus-within{background:#fff;border-color:#1a73e8;box-shadow:0 0 0 2px rgba(26,115,232,.15)}
+.gm-input-box input{width:100%;border:none;outline:none;background:transparent;font:inherit;font-size:13px;padding:8px 4px;color:#0f172a;min-width:0}
+.gm-x-btn{background:none;border:none;color:#94a3b8;font-size:14px;cursor:pointer;padding:2px 4px;display:none}
+.gm-swap-btn{width:32px;height:32px;border-radius:50%;border:1px solid #e2e8f0;background:#fff;color:#475569;font-size:15px;cursor:pointer;display:flex;align-items:center;justify-content:center;flex:0 0 auto;transition:background .15s}
+.gm-swap-btn:hover{background:#f1f5f9;color:#0f172a}
+
+.gm-ac-menu{position:absolute;left:0;right:0;top:calc(100% + 4px);background:#fff;border-radius:12px;box-shadow:0 10px 28px rgba(0,0,0,.22);border:1px solid #e2e8f0;z-index:950;max-height:240px;overflow-y:auto;display:none}
+.gm-ac-item{display:flex;align-items:flex-start;gap:10px;padding:9px 12px;cursor:pointer;border-bottom:1px solid #f1f5f9;font-size:12.5px}
+.gm-ac-item:last-child{border-bottom:none}
+.gm-ac-item:hover{background:#f1f5f9}
+.gm-ac-ico{font-size:15px;line-height:1.2;margin-top:1px;flex:0 0 auto}
+.gm-ac-txt{min-width:0;flex:1}
+.gm-ac-txt b{display:block;color:#0f172a;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.gm-ac-txt small{display:block;color:#64748b;font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+.gm-actions-row{display:flex;align-items:center;gap:6px;margin-top:8px}
+.gm-dir-btn{flex:1;background:#1a73e8;color:#fff;border:none;border-radius:99px;padding:8px 14px;font-size:12.5px;font-weight:700;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:6px;box-shadow:0 2px 6px rgba(26,115,232,.3)}
+.gm-dir-btn:hover{background:#1557b0}
+.gm-dir-btn:disabled{background:#94a3b8;cursor:not-allowed}
+.gm-clr-btn{background:#f1f5f9;color:#475569;border:1px solid #cbd5e1;border-radius:99px;padding:7px 12px;font-size:12px;font-weight:700;cursor:pointer}
+.gm-status-msg{margin-top:7px;padding:7px 10px;border-radius:8px;font-size:12px;font-weight:600;display:none}
+.gm-status-msg.info{background:#eff6ff;color:#1d4ed8;display:block}
+.gm-status-msg.err{background:#fef2f2;color:#b91c1c;display:block}
+
+/* Floating Layers & Locate Me FAB */
+.gm-top-right{position:absolute;top:14px;right:14px;z-index:700;display:flex;gap:6px;align-items:center;flex-wrap:wrap;justify-content:flex-end;max-width:calc(100% - 420px)}
+.gm-layers-pill{background:rgba(255,255,255,.95);backdrop-filter:blur(6px);border-radius:99px;padding:4px;box-shadow:0 4px 14px rgba(0,0,0,.15);display:flex;gap:3px}
+.gm-layers-pill .layer-pill{border:none;background:transparent;padding:5px 10px;font-size:11.5px;border-radius:99px}
+.gm-layers-pill .layer-pill.active{background:#1a73e8;color:#fff}
+.gm-fab-locate{position:absolute;right:12px;bottom:92px;z-index:700;width:42px;height:42px;border-radius:50%;border:none;background:#fff;color:#1a73e8;font-size:20px;box-shadow:0 3px 12px rgba(0,0,0,.24);cursor:pointer;display:flex;align-items:center;justify-content:center}
+.gm-fab-locate:hover{background:#f8fafc}
+
+/* On-Map Route Summary Pills */
+.gm-route-callout{background:#fff;border:2px solid #94a3b8;border-radius:10px;padding:4px 8px;box-shadow:0 4px 12px rgba(0,0,0,.22);font-size:11.5px;font-weight:800;white-space:nowrap;color:#0f172a;display:inline-flex;align-items:center;gap:5px;cursor:pointer}
+.gm-route-callout.best{background:#16a34a;border-color:#fff;color:#fff}
+.gm-route-callout.rough{background:#fff;border-color:#dc2626;color:#b91c1c}
+.gm-route-callout.active-alt{background:#dc2626;border-color:#fff;color:#fff}
+
+/* Route Results & Turn-by-Turn Sheet */
+.gm-results-tray{background:#fff;border-top:1px solid #e2e8f0;padding:12px 14px;display:none}
+.route-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:10px}
+.route-card{background:#f8fafc;border:2px solid #e2e8f0;border-radius:12px;padding:11px 13px;cursor:pointer;transition:all .15s}
+.route-card:hover{border-color:#94a3b8}
 .route-card.safest{border-color:#16a34a;background:#f0fdf4}
 .route-card.selected{box-shadow:0 0 0 3px rgba(22,163,74,.22)}
 .route-card.warn-selected{border-color:#dc2626;box-shadow:0 0 0 3px rgba(220,38,38,.18)}
@@ -94,19 +138,24 @@
 .pothole-badge.zero{background:#dcfce7;color:#15803d}
 .pothole-badge.low{background:#fef3c7;color:#b45309}
 .pothole-badge.high{background:#fee2e2;color:#b91c1c}
+.gm-steps-box{margin-top:10px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;padding:10px 12px;max-height:175px;overflow-y:auto;display:none}
+.gm-step-row{display:flex;justify-content:space-between;gap:10px;padding:5px 0;border-bottom:1px solid #e2e8f0;font-size:12px;color:#334155}
+.gm-step-row:last-child{border-bottom:none}
+.gm-nav-banner{position:absolute;bottom:14px;left:14px;z-index:750;background:#166534;color:#fff;padding:10px 14px;border-radius:14px;box-shadow:0 8px 24px rgba(0,0,0,.28);display:none;align-items:center;gap:12px;max-width:min(380px,calc(100% - 76px))}
 .route-pin-a,.route-pin-b{width:28px;height:28px;border-radius:50%;color:#fff;font-weight:900;font-size:13px;display:flex;align-items:center;justify-content:center;border:3px solid #fff;box-shadow:0 3px 10px rgba(0,0,0,.35)}
-.route-pin-a{background:#16a34a}
-.route-pin-b{background:#dc2626}
+.route-pin-a{background:#1a73e8}
+.route-pin-b{background:#ea4335}
 
-@media(max-width:750px){
-  .route-grid{grid-template-columns:1fr}
+@media(max-width:850px){
+  .map-stage{height:clamp(490px,72vh,680px)}
+  .gm-float-card{width:calc(100% - 20px);left:10px;top:10px;padding:9px 10px}
+  .gm-top-right{top:auto;bottom:14px;left:10px;right:auto;max-width:calc(100% - 72px);justify-content:flex-start}
+  .gm-fab-locate{bottom:86px;right:10px}
+  .gm-nav-banner{bottom:58px;left:10px}
   .profile-strip{margin:12px 18px;display:block}
   .profile-strip .name-row{display:flex;margin-top:10px}
   .profile-strip .name-row input{flex:1;width:100%;min-width:0}
   .profile-strip .name-row button{margin:0;width:auto;white-space:nowrap}
-  #map{height:58vh;min-height:380px}
-  .map-toolbar{flex-direction:column;align-items:stretch}
-  .layer-group{justify-content:flex-start;overflow-x:auto;padding-bottom:4px}
 }
 </style></head><body>
 <header class="top"><a class="brand" href="index.html"><span class="brand-dot"></span>PotholeAI</a><div style="display:flex;align-items:center;gap:14px;"><button id="adminHeaderBtn" onclick="onAdminHeaderClick()" class="layer-pill" title="Admin login to manage/delete photos">🔒 Admin</button><a href="index.html">← Scanner</a></div></header>
@@ -115,44 +164,75 @@
 <section class="profile-strip card"><div><b>Your display name</b><small>Use the same name as the scanner.</small></div><div class="name-row"><input id="mapName" maxlength="30" placeholder="Your display name"><button id="saveMapName" class="dark-btn">Save</button></div></section>
 
 <section class="map-shell card">
-  <div class="map-toolbar">
-    <div class="layer-group">
-      <button id="btnStreets" onclick="switchLayer('streets')" class="layer-pill active">🗺️ Google Maps</button>
-      <button id="btnSat" onclick="switchLayer('sat')" class="layer-pill">🛰️ Google Satellite</button>
-      <button id="btnTerrain" onclick="switchLayer('terrain')" class="layer-pill">⛰️ Terrain</button>
-      <button id="btnOSM" onclick="switchLayer('osm')" class="layer-pill">🌍 OpenStreetMap</button>
+  <div class="map-stage">
+    <!-- Floating Google-Maps-style Directions & Autocomplete Search Card -->
+    <div id="gmSearchCard" class="gm-float-card">
+      <div class="gm-card-head">
+        <span class="gm-card-title">🧭 Google Maps · Safest Route</span>
+        <button type="button" id="gmCollapseBtn" onclick="toggleSearchCard()" class="gm-collapse-btn">Hide</button>
+      </div>
+      <div id="gmCardBody">
+        <div class="gm-inputs-wrap">
+          <div class="gm-dots-col">
+            <span class="gm-dot-a"></span>
+            <span class="gm-dot-line"></span>
+            <span class="gm-dot-b"></span>
+          </div>
+          <div class="gm-fields-col">
+            <div class="gm-input-box">
+              <input id="routeStartInput" autocomplete="off" placeholder="Choose starting point (or Your GPS)" />
+              <button type="button" id="clearStartBtn" class="gm-x-btn" onclick="clearField('start')">✕</button>
+              <div id="startSuggestions" class="gm-ac-menu"></div>
+            </div>
+            <div class="gm-input-box">
+              <input id="routeEndInput" autocomplete="off" placeholder="Choose destination..." />
+              <button type="button" id="clearEndBtn" class="gm-x-btn" onclick="clearField('end')">✕</button>
+              <div id="endSuggestions" class="gm-ac-menu"></div>
+            </div>
+          </div>
+          <button type="button" onclick="swapEndpoints()" class="gm-swap-btn" title="Swap start and destination">⇅</button>
+        </div>
+        <div class="gm-actions-row">
+          <button id="findRouteBtn" type="button" onclick="findSafestRoute()" class="gm-dir-btn">🛣️ Find Best Path</button>
+          <button id="clearRouteBtn" type="button" onclick="clearPlannedRoutes()" class="gm-clr-btn" style="display:none;">Clear</button>
+        </div>
+        <div id="routeStatusMsg" class="gm-status-msg"></div>
+      </div>
     </div>
-    <div style="display:flex;gap:6px;align-items:center;">
-      <button id="testAlertBtn" onclick="window.RiderAlert && window.RiderAlert.previewWarning()" class="layer-pill" style="background:#fef2f2;border-color:#fca5a5;color:#b91c1c;" title="Preview next-rider warning animation">🔔 Test Alert</button>
-      <button id="myLocation" class="map-pill" style="margin:0;">Center on me ⊙</button>
+
+    <!-- Floating Top-Right Map Type Switcher & Test Alert -->
+    <div class="gm-top-right">
+      <div class="gm-layers-pill layer-group">
+        <button id="btnStreets" onclick="switchLayer('streets')" class="layer-pill active">🗺️ Map</button>
+        <button id="btnSat" onclick="switchLayer('sat')" class="layer-pill">🛰️ Satellite</button>
+        <button id="btnTerrain" onclick="switchLayer('terrain')" class="layer-pill">⛰️ Terrain</button>
+        <button id="btnOSM" onclick="switchLayer('osm')" class="layer-pill">🌍 OSM</button>
+      </div>
+      <button id="testAlertBtn" onclick="window.RiderAlert && window.RiderAlert.previewWarning()" class="layer-pill" style="background:#fff;border-color:#fca5a5;color:#b91c1c;box-shadow:0 3px 10px rgba(0,0,0,.15);" title="Preview next-rider warning animation">🔔 Test Alert</button>
     </div>
+
+    <!-- Floating Google-style Locate Me FAB -->
+    <button id="myLocation" class="gm-fab-locate" title="Center on your live blue dot">⌖</button>
+
+    <!-- Live Follow Navigation Pill -->
+    <div id="gmNavBanner" class="gm-nav-banner">
+      <div style="font-size:22px;">🧭</div>
+      <div style="flex:1;min-width:0;">
+        <div style="font-size:10px;text-transform:uppercase;letter-spacing:1px;color:#bbf7d0;font-weight:800;">Safest Navigation Active</div>
+        <div id="gmNavText" style="font-size:13px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">Following green low-pothole path</div>
+      </div>
+      <button type="button" onclick="stopLiveNavigation()" style="background:rgba(0,0,0,.3);color:#fff;border:none;border-radius:8px;padding:5px 9px;font-size:11px;font-weight:700;cursor:pointer;">Exit</button>
+    </div>
+
+    <div id="map"></div>
   </div>
-  <div class="route-panel">
-    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;gap:8px;flex-wrap:wrap;">
-      <b style="font-size:13px;color:#0f172a;">🛣️ Safest Route Finder (Least Potholes)</b>
-      <small id="routeHint" style="color:#64748b;font-size:11.5px;">Enter places or tap Pick A / Pick B and click the map</small>
-    </div>
-    <div class="route-grid">
-      <div class="route-field">
-        <span style="font-weight:800;color:#16a34a;font-size:12px;">A</span>
-        <input id="routeStartInput" placeholder="Start (e.g. Katraj, Pune)" onkeydown="if(event.key==='Enter')findSafestRoute()" />
-        <button type="button" onclick="useMyGpsForStart()" class="pick-btn" title="Use your live blue dot GPS">🎯 GPS</button>
-        <button type="button" id="pickStartBtn" onclick="startMapPick('start')" class="pick-btn" title="Click on map to set Start point">📌 Pick A</button>
-      </div>
-      <div class="route-field">
-        <span style="font-weight:800;color:#dc2626;font-size:12px;">B</span>
-        <input id="routeEndInput" placeholder="Destination (e.g. Swargate, Pune)" onkeydown="if(event.key==='Enter')findSafestRoute()" />
-        <button type="button" id="pickEndBtn" onclick="startMapPick('end')" class="pick-btn" title="Click on map to set Destination">📌 Pick B</button>
-      </div>
-      <div style="display:flex;gap:6px;">
-        <button id="findRouteBtn" type="button" onclick="findSafestRoute()" class="route-go-btn">🛣️ Find Best Path</button>
-        <button id="clearRouteBtn" type="button" onclick="clearPlannedRoutes()" class="route-clear-btn" style="display:none;">Clear</button>
-      </div>
-    </div>
-    <div id="routeResults" class="route-cards" style="display:none;"></div>
+
+  <!-- Route Comparison Cards & Turn-by-Turn Directions Tray -->
+  <div id="routeResultsTray" class="gm-results-tray">
+    <div id="routeResults" class="route-cards"></div>
+    <div id="routeStepsBox" class="gm-steps-box"></div>
   </div>
-  <div id="map"></div>
-  <p class="map-note">Powered by Google Maps · Blue pulsing dot is your live GPS location · Yellow markers are verified potholes · Tap any marker to view photo, file a complaint, or navigate in Google Maps.</p>
+  <p class="map-note" style="padding:8px 14px 10px;margin:0;">Blue pulsing dot = your live GPS · Yellow pins = verified potholes · Tap any route bubble on the map to compare pothole counts or start safest navigation.</p>
 </section>
 
 <section class="map-stats"><div><span>Verified potholes</span><strong id="total">0</strong></div><div><span>Active riders</span><strong id="riders">0</strong></div><div><span>Average confidence</span><strong id="avg">0%</strong></div></section>
@@ -407,10 +487,12 @@ function onPositionUpdate(p){
     }).addTo(map).bindPopup(popupContent);
   }
 
-  // Automatically center on your live location the first time
+  // Automatically center on your live location the first time, or follow during active navigation
   if(!didAutoCenter){
     map.flyTo(myPos, 17, {duration: 1.2});
     didAutoCenter = true;
+  } else if(typeof liveNavigationOn !== 'undefined' && liveNavigationOn){
+    map.panTo(myPos, {animate: true});
   }
 
   // Sync your live location with the backend active riders table
@@ -893,8 +975,7 @@ function renderLists(users, reports){
   }).join('') : '<p class="empty">No potholes saved yet. Turn on GPS and start scanning; only verified road potholes are saved.</p>';
 }
 
-// Verify admin status, start live GPS tracking, rider hazard alert monitor, and load initial reports immediately on open
-// --- SAFEST ROUTE (LEAST POTHOLES) PLANNER ---
+// --- GOOGLE MAPS STYLE DIRECTIONS, LIVE AUTOCOMPLETE & SAFEST ROUTE PLANNER ---
 let routeStartCoord = null;
 let routeEndCoord = null;
 let pickingMode = null;
@@ -903,32 +984,179 @@ let selectedRouteIdx = 0;
 let routeLayersGroup = L.layerGroup().addTo(map);
 let routeStartMarker = null;
 let routeEndMarker = null;
+let liveNavigationOn = false;
+let acTimers = {};
+
+function toggleSearchCard(){
+  const body = $('gmCardBody');
+  const btn = $('gmCollapseBtn');
+  const hidden = body.style.display === 'none';
+  body.style.display = hidden ? 'block' : 'none';
+  btn.textContent = hidden ? 'Hide' : 'Search';
+}
+window.toggleSearchCard = toggleSearchCard;
+
+function setRouteStatus(msg, kind=''){
+  const el = $('routeStatusMsg');
+  if(!msg){ el.className = 'gm-status-msg'; el.textContent = ''; return; }
+  el.className = 'gm-status-msg ' + (kind || 'info');
+  el.textContent = msg;
+}
 
 function setPickUI(){
-  $('pickStartBtn').classList.toggle('picking', pickingMode === 'start');
-  $('pickEndBtn').classList.toggle('picking', pickingMode === 'end');
   map.getContainer().style.cursor = pickingMode ? 'crosshair' : '';
-  if(pickingMode === 'start') $('routeHint').textContent = 'Click anywhere on the map to set Start Point (A)...';
-  else if(pickingMode === 'end') $('routeHint').textContent = 'Click anywhere on the map to set Destination (B)...';
-  else $('routeHint').textContent = 'Enter places or tap Pick A / Pick B and click the map';
+  if(pickingMode === 'start') setRouteStatus('Tap anywhere on the map to set Start Point (A)', 'info');
+  else if(pickingMode === 'end') setRouteStatus('Tap anywhere on the map to set Destination (B)', 'info');
+  else if($('routeStatusMsg').classList.contains('info') && $('routeStatusMsg').textContent.startsWith('Tap anywhere')) setRouteStatus('');
 }
 
 function startMapPick(mode){
+  hideAllDropdowns();
   pickingMode = (pickingMode === mode) ? null : mode;
   setPickUI();
 }
 window.startMapPick = startMapPick;
 
 function useMyGpsForStart(){
+  hideAllDropdowns();
   if(myPos){
-    routeStartCoord = {lat: myPos[0], lon: myPos[1]};
-    $('routeStartInput').value = `${myPos[0].toFixed(5)}, ${myPos[1].toFixed(5)}`;
+    routeStartCoord = {lat: myPos[0], lon: myPos[1], label: 'Your Current Location'};
+    $('routeStartInput').value = 'Your Current Location';
+    $('clearStartBtn').style.display = 'inline-block';
     placeEndpointMarker('start', myPos[0], myPos[1]);
+    setRouteStatus('');
   } else {
-    alert('Waiting for GPS location. Turn Location ON or click Pick A to select on the map.');
+    setRouteStatus('GPS still locating — or type a place / tap "Choose on map".', 'err');
   }
 }
 window.useMyGpsForStart = useMyGpsForStart;
+
+function clearField(kind){
+  if(kind === 'start'){
+    routeStartCoord = null;
+    $('routeStartInput').value = '';
+    $('clearStartBtn').style.display = 'none';
+    if(routeStartMarker){ map.removeLayer(routeStartMarker); routeStartMarker = null; }
+    $('routeStartInput').focus();
+  } else {
+    routeEndCoord = null;
+    $('routeEndInput').value = '';
+    $('clearEndBtn').style.display = 'none';
+    if(routeEndMarker){ map.removeLayer(routeEndMarker); routeEndMarker = null; }
+    $('routeEndInput').focus();
+  }
+}
+window.clearField = clearField;
+
+function swapEndpoints(){
+  const tmpCoord = routeStartCoord;
+  routeStartCoord = routeEndCoord;
+  routeEndCoord = tmpCoord;
+  const tmpVal = $('routeStartInput').value;
+  $('routeStartInput').value = $('routeEndInput').value;
+  $('routeEndInput').value = tmpVal;
+  $('clearStartBtn').style.display = $('routeStartInput').value ? 'inline-block' : 'none';
+  $('clearEndBtn').style.display = $('routeEndInput').value ? 'inline-block' : 'none';
+  if(routeStartCoord) placeEndpointMarker('start', routeStartCoord.lat, routeStartCoord.lon);
+  else if(routeStartMarker){ map.removeLayer(routeStartMarker); routeStartMarker = null; }
+  if(routeEndCoord) placeEndpointMarker('end', routeEndCoord.lat, routeEndCoord.lon);
+  else if(routeEndMarker){ map.removeLayer(routeEndMarker); routeEndMarker = null; }
+  if(routeStartCoord && routeEndCoord) findSafestRoute();
+}
+window.swapEndpoints = swapEndpoints;
+
+function hideAllDropdowns(){
+  $('startSuggestions').style.display = 'none';
+  $('endSuggestions').style.display = 'none';
+}
+
+document.addEventListener('click', (e)=>{
+  if(!e.target.closest('.gm-input-box')) hideAllDropdowns();
+});
+
+function renderAutocompleteMenu(kind, items){
+  const menu = $(kind === 'start' ? 'startSuggestions' : 'endSuggestions');
+  const rows = [];
+  if(kind === 'start'){
+    rows.push(`<div class="gm-ac-item" onclick="useMyGpsForStart()"><span class="gm-ac-ico">🎯</span><div class="gm-ac-txt"><b>Your Current Location</b><small>${myPos ? myPos[0].toFixed(5)+', '+myPos[1].toFixed(5) : 'Use live blue dot GPS'}</small></div></div>`);
+  }
+  rows.push(`<div class="gm-ac-item" onclick="startMapPick('${kind}')"><span class="gm-ac-ico">📌</span><div class="gm-ac-txt"><b>Choose on map</b><small>Click anywhere on the map</small></div></div>`);
+
+  (items || []).forEach((it, idx)=>{
+    const title = esc(it.title || it.name);
+    const sub = esc(it.subtitle || '');
+    rows.push(`<div class="gm-ac-item" data-kind="${kind}" data-idx="${idx}"><span class="gm-ac-ico">📍</span><div class="gm-ac-txt"><b>${title}</b>${sub ? `<small>${sub}</small>` : ''}</div></div>`);
+  });
+
+  menu.innerHTML = rows.join('');
+  menu.style.display = 'block';
+  menu.querySelectorAll('.gm-ac-item[data-idx]').forEach(el=>{
+    el.onclick = ()=>{
+      const item = items[Number(el.dataset.idx)];
+      if(!item) return;
+      const inp = $(kind === 'start' ? 'routeStartInput' : 'routeEndInput');
+      inp.value = item.title + (item.subtitle ? ', ' + item.subtitle.split(',')[0] : '');
+      $(kind === 'start' ? 'clearStartBtn' : 'clearEndBtn').style.display = 'inline-block';
+      if(kind === 'start'){
+        routeStartCoord = {lat: item.lat, lon: item.lon, label: inp.value};
+      } else {
+        routeEndCoord = {lat: item.lat, lon: item.lon, label: inp.value};
+      }
+      placeEndpointMarker(kind, item.lat, item.lon);
+      map.flyTo([item.lat, item.lon], 15, {duration: 0.7});
+      hideAllDropdowns();
+      setRouteStatus('');
+      if(routeStartCoord && routeEndCoord) findSafestRoute();
+    };
+  });
+}
+
+function setupAutocompleteInput(kind){
+  const inp = $(kind === 'start' ? 'routeStartInput' : 'routeEndInput');
+  const xBtn = $(kind === 'start' ? 'clearStartBtn' : 'clearEndBtn');
+
+  inp.addEventListener('focus', ()=>{
+    renderAutocompleteMenu(kind, []);
+    const q = inp.value.trim();
+    if(q.length >= 2 && q !== 'Your Current Location') fetchSuggestions(kind, q);
+  });
+
+  inp.addEventListener('input', ()=>{
+    xBtn.style.display = inp.value ? 'inline-block' : 'none';
+    if(kind === 'start') routeStartCoord = null;
+    else routeEndCoord = null;
+
+    const q = inp.value.trim();
+    if(acTimers[kind]) clearTimeout(acTimers[kind]);
+    if(q.length < 2){
+      renderAutocompleteMenu(kind, []);
+      return;
+    }
+    acTimers[kind] = setTimeout(()=>fetchSuggestions(kind, q), 260);
+  });
+
+  inp.addEventListener('keydown', (e)=>{
+    if(e.key === 'Enter'){
+      hideAllDropdowns();
+      findSafestRoute();
+    }
+  });
+}
+
+async function fetchSuggestions(kind, q){
+  try {
+    const c = myPos ? {lat: myPos[0], lon: myPos[1]} : map.getCenter();
+    const u = `${API_BASE}/geocode?q=${encodeURIComponent(q)}&lat=${c.lat ?? c[0] ?? 18.5204}&lon=${c.lng ?? c.lon ?? c[1] ?? 73.8567}`;
+    const r = await fetch(u, {headers: headers()});
+    const d = await r.json();
+    const activeEl = document.activeElement;
+    const expectedInp = $(kind === 'start' ? 'routeStartInput' : 'routeEndInput');
+    if(activeEl === expectedInp) renderAutocompleteMenu(kind, d.results || []);
+  } catch(_) {}
+}
+
+setupAutocompleteInput('start');
+setupAutocompleteInput('end');
 
 function placeEndpointMarker(kind, lat, lon){
   const pos = [lat, lon];
@@ -954,19 +1182,25 @@ map.on('click', (e)=>{
   if(pickingMode === 'start'){
     routeStartCoord = {lat, lon: lng};
     $('routeStartInput').value = `${lat.toFixed(5)}, ${lng.toFixed(5)}`;
+    $('clearStartBtn').style.display = 'inline-block';
     placeEndpointMarker('start', lat, lng);
   } else {
     routeEndCoord = {lat, lon: lng};
     $('routeEndInput').value = `${lat.toFixed(5)}, ${lng.toFixed(5)}`;
+    $('clearEndBtn').style.display = 'inline-block';
     placeEndpointMarker('end', lat, lng);
   }
   pickingMode = null;
   setPickUI();
+  if(routeStartCoord && routeEndCoord) findSafestRoute();
 });
 
 function clearPlannedRoutes(){
   pickingMode = null;
+  liveNavigationOn = false;
+  $('gmNavBanner').style.display = 'none';
   setPickUI();
+  setRouteStatus('');
   routeStartCoord = null;
   routeEndCoord = null;
   plannedRoutes = [];
@@ -975,8 +1209,11 @@ function clearPlannedRoutes(){
   if(routeEndMarker){ map.removeLayer(routeEndMarker); routeEndMarker = null; }
   $('routeStartInput').value = '';
   $('routeEndInput').value = '';
-  $('routeResults').style.display = 'none';
+  $('clearStartBtn').style.display = 'none';
+  $('clearEndBtn').style.display = 'none';
+  $('routeResultsTray').style.display = 'none';
   $('routeResults').innerHTML = '';
+  $('routeStepsBox').style.display = 'none';
   $('clearRouteBtn').style.display = 'none';
 }
 window.clearPlannedRoutes = clearPlannedRoutes;
@@ -985,42 +1222,55 @@ function drawPlannedRoutes(){
   routeLayersGroup.clearLayers();
   if(!plannedRoutes.length) return;
 
-  // Draw unselected routes first underneath
+  // Draw non-selected routes underneath
   plannedRoutes.forEach((rt, idx)=>{
     if(idx === selectedRouteIdx) return;
     const isBest = rt.recommended;
     const poly = L.polyline(rt.coordinates, {
       color: isBest ? '#16a34a' : '#ef4444',
-      weight: 4,
+      weight: 5,
       opacity: 0.55,
-      dashArray: '8, 7'
+      dashArray: '9, 7'
     }).addTo(routeLayersGroup);
     poly.on('click', ()=>selectRoute(idx));
+
+    if(rt.label_pos){
+      const pTxt = `${rt.pothole_count} pothole${rt.pothole_count === 1 ? '' : 's'} · ${rt.duration_min}m`;
+      const lbl = L.marker(rt.label_pos, {
+        icon: L.divIcon({
+          className: '',
+          html: `<div class="gm-route-callout ${isBest ? 'best' : 'rough'}">${isBest ? '✅' : '⚠️'} ${pTxt}</div>`,
+          iconSize: null
+        }),
+        zIndexOffset: 900
+      }).addTo(routeLayersGroup);
+      lbl.on('click', ()=>selectRoute(idx));
+    }
   });
 
-  // Draw selected route prominently on top
+  // Draw selected route prominently on top with Google Maps white casing
   const sel = plannedRoutes[selectedRouteIdx];
   const mainColor = sel.recommended ? '#16a34a' : (sel.pothole_count > 0 ? '#dc2626' : '#1a73e8');
-  L.polyline(sel.coordinates, {
-    color: '#ffffff',
-    weight: 9,
-    opacity: 0.85
-  }).addTo(routeLayersGroup);
-  L.polyline(sel.coordinates, {
-    color: mainColor,
-    weight: 6,
-    opacity: 0.95
-  }).addTo(routeLayersGroup);
+  L.polyline(sel.coordinates, {color: '#ffffff', weight: 10, opacity: 0.9}).addTo(routeLayersGroup);
+  L.polyline(sel.coordinates, {color: mainColor, weight: 6, opacity: 0.98}).addTo(routeLayersGroup);
 
-  // Highlight potholes sitting on the selected route
+  if(sel.label_pos){
+    const pTxt = `${sel.pothole_count} pothole${sel.pothole_count === 1 ? '' : 's'} · ${sel.duration_min} min`;
+    const cls = sel.recommended ? 'best' : 'active-alt';
+    L.marker(sel.label_pos, {
+      icon: L.divIcon({
+        className: '',
+        html: `<div class="gm-route-callout ${cls}">${sel.recommended ? '✅' : '⚠️'} ${pTxt}</div>`,
+        iconSize: null
+      }),
+      zIndexOffset: 1200
+    }).addTo(routeLayersGroup);
+  }
+
+  // Red highlight rings around potholes on selected route
   (sel.potholes || []).forEach(p=>{
     L.circle([p.latitude, p.longitude], {
-      radius: 28,
-      color: '#dc2626',
-      fillColor: '#ef4444',
-      fillOpacity: 0.25,
-      weight: 2,
-      interactive: false
+      radius: 30, color: '#dc2626', fillColor: '#ef4444', fillOpacity: 0.28, weight: 2, interactive: false
     }).addTo(routeLayersGroup);
   });
 
@@ -1032,15 +1282,50 @@ function selectRoute(idx){
   drawPlannedRoutes();
   const sel = plannedRoutes[idx];
   if(sel && sel.coordinates && sel.coordinates.length){
-    map.fitBounds(L.latLngBounds(sel.coordinates), {padding: [45, 45]});
+    map.fitBounds(L.latLngBounds(sel.coordinates), {padding: [55, 55]});
   }
 }
 window.selectRoute = selectRoute;
 
+function startLiveNavigation(idx){
+  selectedRouteIdx = idx;
+  drawPlannedRoutes();
+  liveNavigationOn = true;
+  const rt = plannedRoutes[idx];
+  $('gmNavBanner').style.display = 'flex';
+  $('gmNavText').textContent = `${rt.pothole_count} pothole(s) · ${rt.distance_km} km (${rt.duration_min} min)${rt.via_road ? ' via ' + rt.via_road : ''}`;
+  if(myPos){
+    map.flyTo(myPos, 18, {duration: 0.9});
+  } else if(rt.coordinates && rt.coordinates.length){
+    map.flyTo(rt.coordinates[0], 17, {duration: 0.9});
+  }
+}
+window.startLiveNavigation = startLiveNavigation;
+
+function stopLiveNavigation(){
+  liveNavigationOn = false;
+  $('gmNavBanner').style.display = 'none';
+}
+window.stopLiveNavigation = stopLiveNavigation;
+
+function toggleSteps(idx){
+  const box = $('routeStepsBox');
+  const rt = plannedRoutes[idx];
+  if(!rt || !rt.steps || !rt.steps.length){ box.style.display = 'none'; return; }
+  const isOpen = box.style.display === 'block' && box.dataset.idx === String(idx);
+  if(isOpen){ box.style.display = 'none'; return; }
+  box.dataset.idx = String(idx);
+  box.innerHTML = `<div style="font-size:12px;font-weight:800;color:#0f172a;margin-bottom:6px;">Turn-by-Turn Directions (${rt.recommended ? 'Best Route' : 'Route ' + rt.rank})</div>` +
+    rt.steps.map(s => `<div class="gm-step-row"><span>${esc(s.instruction)}</span><b>${esc(s.distance_text)}</b></div>`).join('');
+  box.style.display = 'block';
+}
+window.toggleSteps = toggleSteps;
+
 function renderRouteCards(){
+  const tray = $('routeResultsTray');
   const box = $('routeResults');
-  if(!plannedRoutes.length){ box.style.display = 'none'; return; }
-  box.style.display = 'grid';
+  if(!plannedRoutes.length){ tray.style.display = 'none'; return; }
+  tray.style.display = 'block';
   box.innerHTML = plannedRoutes.map((rt, idx)=>{
     const isSel = (idx === selectedRouteIdx);
     const cls = ['route-card'];
@@ -1050,16 +1335,20 @@ function renderRouteCards(){
     const pText = rt.pothole_count === 1 ? '1 Pothole' : `${rt.pothole_count} Potholes`;
     return `
       <div class="${cls.join(' ')}" onclick="selectRoute(${idx})">
-        <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:5px;">
-          <b style="font-size:13px;color:#0f172a;">${rt.recommended ? '✅ Best Route' : 'Route ' + rt.rank}</b>
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:4px;">
+          <b style="font-size:13.5px;color:#0f172a;">${rt.recommended ? '✅ Best Route' : 'Route ' + rt.rank} · ${rt.duration_min} min</b>
           <span class="pothole-badge ${pCls}">🕳️ ${pText}</span>
         </div>
-        <div style="font-size:12px;color:#334155;font-weight:600;margin-bottom:4px;">
-          ${rt.distance_km} km · ~${rt.duration_min} min
+        <div style="font-size:12px;color:#475569;margin-bottom:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">
+          ${rt.distance_km} km${rt.via_road ? ' · via ' + esc(rt.via_road) : ''}
         </div>
-        <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">
           <small style="color:${rt.recommended ? '#15803d' : '#b91c1c'};font-weight:700;font-size:11px;">${esc(rt.badge)}</small>
-          <a href="${rt.google_maps_url}" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation();" style="font-size:11px;font-weight:700;color:#1a73e8;text-decoration:none;">Google Maps ↗</a>
+          <div style="display:flex;gap:6px;align-items:center;" onclick="event.stopPropagation();">
+            <button type="button" onclick="toggleSteps(${idx})" style="background:#e2e8f0;border:none;border-radius:6px;padding:4px 8px;font-size:11px;font-weight:700;color:#334155;cursor:pointer;">Steps</button>
+            <button type="button" onclick="startLiveNavigation(${idx})" style="background:#1a73e8;border:none;border-radius:6px;padding:4px 9px;font-size:11px;font-weight:700;color:#fff;cursor:pointer;">🧭 Start</button>
+            <a href="${rt.google_maps_url}" target="_blank" rel="noopener noreferrer" style="font-size:11px;font-weight:700;color:#1a73e8;text-decoration:none;padding:3px 4px;">Maps ↗</a>
+          </div>
         </div>
       </div>
     `;
@@ -1067,42 +1356,49 @@ function renderRouteCards(){
 }
 
 async function findSafestRoute(){
+  hideAllDropdowns();
+  setRouteStatus('');
   const startTxt = $('routeStartInput').value.trim();
   const endTxt = $('routeEndInput').value.trim();
+
   if(!startTxt && !routeStartCoord){
     if(myPos){
       useMyGpsForStart();
     } else {
-      alert('Please enter a Start place or click Pick A on the map.');
+      setRouteStatus('Enter a starting place or select one from suggestions.', 'err');
       $('routeStartInput').focus();
       return;
     }
   }
   if(!endTxt && !routeEndCoord){
-    alert('Please enter a Destination or click Pick B on the map.');
+    setRouteStatus('Enter a destination or click on the map.', 'err');
     $('routeEndInput').focus();
     return;
   }
 
   const btn = $('findRouteBtn');
   btn.disabled = true;
-  btn.textContent = '⏳ Analyzing roads...';
+  btn.textContent = '⏳ Finding safest roads...';
 
   try {
-    const payload = {};
-    // Prefer exact picked/GPS coordinates if input matches coordinates, else geocode text
-    if(routeStartCoord && startTxt === `${routeStartCoord.lat.toFixed(5)}, ${routeStartCoord.lon.toFixed(5)}`){
+    const center = map.getCenter();
+    const payload = {
+      bias_lat: myPos ? myPos[0] : center.lat,
+      bias_lon: myPos ? myPos[1] : center.lng
+    };
+    if(routeStartCoord){
       payload.start_lat = routeStartCoord.lat;
       payload.start_lon = routeStartCoord.lon;
+      payload.start_query = startTxt;
     } else {
-      payload.start_query = startTxt || `${routeStartCoord.lat},${routeStartCoord.lon}`;
+      payload.start_query = startTxt;
     }
-
-    if(routeEndCoord && endTxt === `${routeEndCoord.lat.toFixed(5)}, ${routeEndCoord.lon.toFixed(5)}`){
+    if(routeEndCoord){
       payload.end_lat = routeEndCoord.lat;
       payload.end_lon = routeEndCoord.lon;
+      payload.end_query = endTxt;
     } else {
-      payload.end_query = endTxt || `${routeEndCoord.lat},${routeEndCoord.lon}`;
+      payload.end_query = endTxt;
     }
 
     const r = await fetch(API_BASE + '/route/suggest', {
@@ -1111,23 +1407,27 @@ async function findSafestRoute(){
       body: JSON.stringify(payload)
     });
     const d = await r.json();
-    if(!r.ok) throw Error(d.error || 'Could not analyze routes');
+    if(!r.ok) throw Error(d.error || 'Could not find a route between those points.');
 
     routeStartCoord = {lat: d.start.lat, lon: d.start.lon};
     routeEndCoord = {lat: d.end.lat, lon: d.end.lon};
+    if(d.start.name && startTxt !== 'Your Current Location') $('routeStartInput').value = d.start.name.split(',').slice(0,2).join(', ');
+    if(d.end.name) $('routeEndInput').value = d.end.name.split(',').slice(0,2).join(', ');
+    $('clearStartBtn').style.display = 'inline-block';
+    $('clearEndBtn').style.display = 'inline-block';
     placeEndpointMarker('start', d.start.lat, d.start.lon);
     placeEndpointMarker('end', d.end.lat, d.end.lon);
 
     plannedRoutes = d.routes || [];
     selectedRouteIdx = 0;
     drawPlannedRoutes();
-    if(plannedRoutes.length && plannedRoutes[0].coordinates.length){
+    if(plannedRoutes.length){
       const allPts = plannedRoutes.flatMap(rt => rt.coordinates);
-      map.fitBounds(L.latLngBounds(allPts), {padding: [45, 45]});
+      map.fitBounds(L.latLngBounds(allPts), {padding: [60, 60]});
     }
     $('clearRouteBtn').style.display = 'inline-block';
   } catch(e) {
-    alert('Route error: ' + e.message);
+    setRouteStatus(e.message, 'err');
   } finally {
     btn.disabled = false;
     btn.textContent = '🛣️ Find Best Path';

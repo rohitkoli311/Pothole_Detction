@@ -1,47 +1,229 @@
 import math
+import re
 from concurrent.futures import ThreadPoolExecutor
 import numpy as np
 import requests
 from database import get_reports
 
 OSRM_BASE = "https://router.project-osrm.org/route/v1/driving"
-NOMINATIM_URL = "https://nominatim.openstreetmap.org/search"
-REQ_HEADERS = {"User-Agent": "PotholeAI-SafeRoute/1.0"}
+NOMINIM_URL = "https://nominatim.openstreetmap.org/search"
+PHOTON_URL = "https://photon.komoot.io/api/"
+ARCGIS_FIND_URL = "https://geocode.arcgis.com/arcgis/rest/services/World/GeocodeServer/findAddressCandidates"
+REQ_HEADERS = {"User-Agent": "PotholeAI-SafeRoute/2.0"}
+
+# In-memory cache so repeated autocomplete/route lookups are instant
+_GEOCODE_CACHE = {}
+
+_TYPO_MAP = {
+    "isckon": "iskcon",
+    "iskon": "iskcon",
+    "tmple": "temple",
+    "temlpe": "temple",
+    "tample": "temple",
+    "mandir": "temple",
+    "enginnering": "engineering",
+    "enginering": "engineering",
+    "engineeering": "engineering",
+    "engg": "engineering",
+    "colg": "college",
+    "clg": "college",
+    "clge": "college",
+    "unversity": "university",
+    "univ": "university",
+    "stn": "station",
+    "sttn": "station",
+    "rd": "road",
+    "hwy": "highway",
+    "hosp": "hospital",
+    "mkt": "market",
+    "katarj": "katraj",
+    "katrj": "katraj",
+    "swargat": "swargate",
+    "shivjinagar": "shivajinagar",
+}
 
 
-def geocode_place(query):
-    """Resolve a human-readable place name/address into coordinates using OpenStreetMap Nominatim."""
+def _normalize_query(q):
+    cleaned = re.sub(r"[^\w\s,.-]", " ", q).strip()
+    tokens = re.split(r"(\s+|,)", cleaned)
+    fixed = []
+    for tok in tokens:
+        low = tok.lower()
+        fixed.append(_TYPO_MAP.get(low, tok))
+    norm = re.sub(r"\s+", " ", "".join(fixed)).strip(" ,")
+    return norm
+
+
+def _photon_search(q, bias_lat, bias_lon):
+    try:
+        r = requests.get(
+            PHOTON_URL,
+            params={"q": q, "lat": bias_lat, "lon": bias_lon, "limit": 5},
+            headers=REQ_HEADERS,
+            timeout=5,
+        )
+        if r.status_code != 200:
+            return []
+        out = []
+        for f in r.json().get("features", []):
+            props = f.get("properties", {})
+            coords = f.get("geometry", {}).get("coordinates", [])
+            if len(coords) < 2:
+                continue
+            title = props.get("name") or props.get("street") or props.get("city") or q
+            sub_parts = [p for p in (props.get("street"), props.get("district"), props.get("city"), props.get("state")) if p and p != title]
+            sub = ", ".join(dict.fromkeys(sub_parts))
+            out.append({
+                "title": title,
+                "subtitle": sub,
+                "name": f"{title}, {sub}" if sub else title,
+                "lat": float(coords[1]),
+                "lon": float(coords[0]),
+                "source": "photon",
+            })
+        return out
+    except Exception:
+        return []
+
+
+def _arcgis_search(q, bias_lat, bias_lon):
+    try:
+        r = requests.get(
+            ARCGIS_FIND_URL,
+            params={
+                "SingleLine": q,
+                "location": f"{bias_lon},{bias_lat}",
+                "f": "json",
+                "maxLocations": 5,
+                "outFields": "PlaceName,Place_addr,City,Region",
+            },
+            headers=REQ_HEADERS,
+            timeout=5,
+        )
+        if r.status_code != 200:
+            return []
+        out = []
+        for c in r.json().get("candidates", []):
+            if float(c.get("score", 0)) < 65:
+                continue
+            loc = c.get("location", {})
+            if "y" not in loc or "x" not in loc:
+                continue
+            attrs = c.get("attributes", {})
+            addr = c.get("address", q)
+            title = attrs.get("PlaceName") or addr.split(",")[0].strip()
+            sub = attrs.get("Place_addr") or ", ".join(p.strip() for p in addr.split(",")[1:]).strip()
+            out.append({
+                "title": title,
+                "subtitle": sub,
+                "name": addr,
+                "lat": float(loc["y"]),
+                "lon": float(loc["x"]),
+                "source": "arcgis",
+            })
+        return out
+    except Exception:
+        return []
+
+
+def _nominatim_search(q, bias_lat=None, bias_lon=None):
+    try:
+        params = {"q": q, "format": "json", "limit": 4}
+        if bias_lat is not None and bias_lon is not None:
+            params["viewbox"] = f"{bias_lon - 0.5},{bias_lat + 0.5},{bias_lon + 0.5},{bias_lat - 0.5}"
+        r = requests.get(NOMINIM_URL, params=params, headers=REQ_HEADERS, timeout=6)
+        if r.status_code != 200:
+            return []
+        out = []
+        for item in r.json():
+            disp = item.get("display_name", q)
+            parts = [p.strip() for p in disp.split(",")]
+            title = parts[0]
+            sub = ", ".join(parts[1:4])
+            out.append({
+                "title": title,
+                "subtitle": sub,
+                "name": disp,
+                "lat": float(item["lat"]),
+                "lon": float(item["lon"]),
+                "source": "nominatim",
+            })
+        return out
+    except Exception:
+        return []
+
+
+def _dist_deg_sq(lat1, lon1, lat2, lon2):
+    return (lat1 - lat2) ** 2 + (lon1 - lon2) ** 2
+
+
+def geocode_place(query, bias_lat=18.5204, bias_lon=73.8567):
+    """
+    Google-Maps-style fuzzy & location-biased place lookup and autocomplete.
+    Handles spelling typos (e.g. 'Isckon Tmple', 'enginnering'), coordinates, and partial phrases.
+    """
     q = (query or "").strip()
     if not q:
         return []
-    # Support direct "lat, lon" input cleanly
+
     if "," in q:
         parts = [p.strip() for p in q.split(",")]
         if len(parts) == 2:
             try:
                 lat, lon = float(parts[0]), float(parts[1])
                 if -90 <= lat <= 90 and -180 <= lon <= 180:
-                    return [{"name": f"{lat:.5f}, {lon:.5f}", "lat": lat, "lon": lon}]
+                    return [{"title": f"{lat:.5f}, {lon:.5f}", "subtitle": "Pinned Coordinates", "name": f"{lat:.5f}, {lon:.5f}", "lat": lat, "lon": lon}]
             except ValueError:
                 pass
-    try:
-        r = requests.get(
-            NOMINATIM_URL,
-            params={"q": q, "format": "json", "limit": 5},
-            headers=REQ_HEADERS,
-            timeout=8,
-        )
-        r.raise_for_status()
-        out = []
-        for item in r.json():
-            out.append({
-                "name": item.get("display_name", q),
-                "lat": float(item["lat"]),
-                "lon": float(item["lon"]),
-            })
-        return out
-    except Exception:
-        return []
+
+    norm_q = _normalize_query(q)
+    cache_key = (norm_q.lower(), round(float(bias_lat or 18.5204), 2), round(float(bias_lon or 73.8567), 2))
+    if cache_key in _GEOCODE_CACHE:
+        return _GEOCODE_CACHE[cache_key]
+
+    b_lat = float(bias_lat if bias_lat is not None else 18.5204)
+    b_lon = float(bias_lon if bias_lon is not None else 73.8567)
+
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        f_arc = pool.submit(_arcgis_search, norm_q, b_lat, b_lon)
+        f_pho = pool.submit(_photon_search, norm_q, b_lat, b_lon)
+        f_nom = pool.submit(_nominatim_search, norm_q, b_lat, b_lon)
+        combined = f_arc.result() + f_pho.result() + f_nom.result()
+
+    # Fallback: if full string had extra misspelled words, try key words (first 2 words or before comma)
+    if not combined:
+        words = [w for w in re.split(r"[\s,]+", norm_q) if len(w) >= 2]
+        if len(words) >= 2:
+            short_q = " ".join(words[:2])
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                f_arc2 = pool.submit(_arcgis_search, short_q, b_lat, b_lon)
+                f_pho2 = pool.submit(_photon_search, short_q, b_lat, b_lon)
+                combined = f_arc2.result() + f_pho2.result()
+
+    # Deduplicate nearby identical places (< ~120m apart with similar names)
+    dedup = []
+    for item in combined:
+        dup = False
+        for existing in dedup:
+            if abs(item["lat"] - existing["lat"]) < 0.0012 and abs(item["lon"] - existing["lon"]) < 0.0012:
+                dup = True
+                break
+        if not dup:
+            dedup.append(item)
+
+    # Prefer results closer to the user's current city/GPS region
+    dedup.sort(key=lambda it: (
+        0 if _dist_deg_sq(it["lat"], it["lon"], b_lat, b_lon) < 1.5 else 1,
+        0 if it.get("source") == "arcgis" else (1 if it.get("source") == "photon" else 2),
+        _dist_deg_sq(it["lat"], it["lon"], b_lat, b_lon)
+    ))
+
+    results = dedup[:6]
+    if results:
+        if len(_GEOCODE_CACHE) > 200:
+            _GEOCODE_CACHE.clear()
+        _GEOCODE_CACHE[cache_key] = results
+    return results
 
 
 def _point_to_polyline_dist_m(plat, plon, poly_latlon):
@@ -55,7 +237,6 @@ def _point_to_polyline_dist_m(plat, plon, poly_latlon):
 
     cos_lat = math.cos(math.radians(plat))
     pts = np.asarray(poly_latlon, dtype=np.float64)
-    # Local Cartesian coordinates relative to (plat, plon) in meters -> pothole is at (0, 0)
     y = (pts[:, 0] - plat) * 111320.0
     x = (pts[:, 1] - plon) * 111320.0 * cos_lat
 
@@ -65,7 +246,6 @@ def _point_to_polyline_dist_m(plat, plon, poly_latlon):
     dy = y2 - y1
     seg_len_sq = dx * dx + dy * dy
 
-    # Project origin (0, 0) onto each segment [A, B]: t = clamp(-A . AB / |AB|^2, 0, 1)
     with np.errstate(divide="ignore", invalid="ignore"):
         t = np.where(seg_len_sq > 1e-6, -(x1 * dx + y1 * dy) / seg_len_sq, 0.0)
     t = np.clip(t, 0.0, 1.0)
@@ -73,6 +253,28 @@ def _point_to_polyline_dist_m(plat, plon, poly_latlon):
     py = y1 + t * dy
     dists = np.hypot(px, py)
     return float(np.min(dists))
+
+
+def _format_step_instruction(step):
+    man = step.get("maneuver", {})
+    mtype = man.get("type", "turn")
+    mod = man.get("modifier", "")
+    road = step.get("name") or "road"
+    dist = round(float(step.get("distance", 0)))
+    dist_txt = f"{dist} m" if dist < 1000 else f"{dist/1000:.1f} km"
+
+    if mtype == "depart":
+        text = f"Head {mod or 'straight'} on {road}"
+    elif mtype == "arrive":
+        text = f"Arrive at {road}"
+    elif mtype == "roundabout":
+        ex = man.get("exit", 1)
+        text = f"Take exit {ex} at roundabout onto {road}"
+    elif mod:
+        text = f"{mtype.capitalize()} {mod} onto {road}"
+    else:
+        text = f"Continue onto {road}"
+    return {"instruction": text, "distance_text": dist_txt, "modifier": mod or mtype}
 
 
 def _fetch_osrm_routes(waypoints_lonlat, alternatives="3"):
@@ -84,7 +286,7 @@ def _fetch_osrm_routes(waypoints_lonlat, alternatives="3"):
                 "alternatives": alternatives,
                 "overview": "full",
                 "geometries": "geojson",
-                "steps": "false",
+                "steps": "true",
             },
             headers=REQ_HEADERS,
             timeout=10,
@@ -109,9 +311,8 @@ def _offset_via_waypoints(start_lat, start_lon, end_lat, end_lon):
     if trip_m < 120:
         return []
 
-    # Shift perpendicular by ~18% of trip length (clamped between 250m and 2200m)
     shift_m = max(250.0, min(2200.0, trip_m * 0.18))
-    ux, uy = -dy_m / trip_m, dx_m / trip_m  # unit perpendicular vector in meters
+    ux, uy = -dy_m / trip_m, dx_m / trip_m
 
     vias = []
     for sign in (1.0, -1.0):
@@ -122,7 +323,6 @@ def _offset_via_waypoints(start_lat, start_lon, end_lat, end_lon):
 
 
 def _google_maps_url(start_lat, start_lon, end_lat, end_lon, poly_latlon):
-    """Build a Google Maps directions URL, adding a midpoint via-point so Google Maps follows the chosen safer road."""
     base = f"https://www.google.com/maps/dir/?api=1&origin={start_lat:.6f},{start_lon:.6f}&destination={end_lat:.6f},{end_lon:.6f}&travelmode=driving"
     if len(poly_latlon) >= 6:
         mid = poly_latlon[len(poly_latlon) // 2]
@@ -131,7 +331,6 @@ def _google_maps_url(start_lat, start_lon, end_lat, end_lon, poly_latlon):
 
 
 def _route_fingerprint(poly_latlon, distance_m):
-    """Deduplicate identical OSRM routes that share start/mid/end points and length."""
     if not poly_latlon:
         return (0, 0, round(distance_m / 60))
     mid = poly_latlon[len(poly_latlon) // 2]
@@ -148,11 +347,10 @@ def _route_fingerprint(poly_latlon, distance_m):
 def plan_safest_routes(start_lat, start_lon, end_lat, end_lon, corridor_m=38.0, upload_dir=None):
     """
     Fetch multiple road routes between Start and Destination, count saved potholes along each road,
-    and rank routes from Safest (fewest potholes) to Most Hazardous.
+    extract turn-by-turn steps, and rank routes from Safest (fewest potholes) to Most Hazardous.
     """
     raw_routes = _fetch_osrm_routes([(start_lon, start_lat), (end_lon, end_lat)], alternatives="3")
 
-    # Query lateral detour roads in parallel so users always get alternative path options when available
     vias = _offset_via_waypoints(start_lat, start_lon, end_lat, end_lon)
     if vias:
         with ThreadPoolExecutor(max_workers=2) as pool:
@@ -164,9 +362,8 @@ def plan_safest_routes(start_lat, start_lon, end_lat, end_lon, corridor_m=38.0, 
                 raw_routes.extend(fut.result())
 
     if not raw_routes:
-        raise ValueError("Could not find a drivable road route between these points. Please try closer road locations.")
+        raise ValueError("Could not find a drivable road route between these points.")
 
-    # Load verified GPS potholes from database
     all_reports = get_reports(limit=500, upload_dir=upload_dir)
     gps_potholes = [
         r for r in all_reports
@@ -189,7 +386,17 @@ def plan_safest_routes(start_lat, start_lon, end_lat, end_lon, corridor_m=38.0, 
             continue
         seen_fps.add(fp)
 
-        # Count potholes within `corridor_m` meters of this road
+        # Primary road name summary
+        legs = rt.get("legs", [])
+        steps_out = []
+        road_names = []
+        for leg in legs:
+            for st in leg.get("steps", []):
+                steps_out.append(_format_step_instruction(st))
+                rname = (st.get("name") or "").strip()
+                if rname and rname not in road_names:
+                    road_names.append(rname)
+
         hits = []
         hazard_score = 0.0
         for p in gps_potholes:
@@ -212,6 +419,8 @@ def plan_safest_routes(start_lat, start_lon, end_lat, end_lon, corridor_m=38.0, 
             "pothole_count": len(hits),
             "hazard_score": round(hazard_score, 3),
             "potholes": hits,
+            "via_road": " → ".join(road_names[:2]) if road_names else "City Road",
+            "steps": steps_out[:25],
             "distance_km": round(dist_m / 1000.0, 2),
             "distance_m": round(dist_m),
             "duration_min": max(1, round(dur_s / 60.0)),
@@ -220,9 +429,8 @@ def plan_safest_routes(start_lat, start_lon, end_lat, end_lon, corridor_m=38.0, 
             "google_maps_url": _google_maps_url(start_lat, start_lon, end_lat, end_lon, poly_latlon),
         })
 
-    # Rank strictly by fewest potholes first, then lower cumulative hazard severity, then faster duration
     evaluated.sort(key=lambda r: (r["pothole_count"], r["hazard_score"], r["duration_s"]))
-    evaluated = evaluated[:4]
+    evaluated = evaluated[:3]
 
     if not evaluated:
         raise ValueError("No valid road routes returned for these coordinates.")
@@ -230,19 +438,23 @@ def plan_safest_routes(start_lat, start_lon, end_lat, end_lon, corridor_m=38.0, 
     best_count = evaluated[0]["pothole_count"]
     worst_count = max(r["pothole_count"] for r in evaluated)
 
+    # Place each route's map callout bubble at distinct positions along the curve so pills don't stack
+    label_fractions = [0.50, 0.34, 0.66]
     for idx, r in enumerate(evaluated):
         r["rank"] = idx + 1
         r["recommended"] = (idx == 0)
+        pts = r["coordinates"]
+        r["label_pos"] = pts[min(len(pts) - 1, int(len(pts) * label_fractions[idx % len(label_fractions)]))]
         if idx == 0:
             if r["pothole_count"] == 0:
                 r["badge"] = "Pothole-Free Road"
             elif r["pothole_count"] < worst_count:
-                r["badge"] = f"Safest · Saves {worst_count - r['pothole_count']} pothole(s)"
+                r["badge"] = f"Safest · Avoids {worst_count - r['pothole_count']} pothole(s)"
             else:
-                r["badge"] = "Recommended Best Path"
+                r["badge"] = "Best Route"
         else:
             extra = r["pothole_count"] - best_count
-            r["badge"] = f"+{extra} more pothole(s)" if extra > 0 else "Alternative Route"
+            r["badge"] = f"+{extra} more pothole(s)" if extra > 0 else "Alternate Road"
 
     return {
         "routes": evaluated,

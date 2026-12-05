@@ -354,7 +354,9 @@ def geocode():
     q = request.args.get('q', '').strip()
     if len(q) < 2:
         return jsonify(results=[])
-    return jsonify(results=geocode_place(q))
+    lat = request.args.get('lat', type=float)
+    lon = request.args.get('lon', type=float)
+    return jsonify(results=geocode_place(q, bias_lat=lat, bias_lon=lon))
 
 @app.post('/route/suggest')
 def route_suggest():
@@ -363,20 +365,22 @@ def route_suggest():
     start_lon = data.get('start_lon')
     end_lat = data.get('end_lat')
     end_lon = data.get('end_lon')
-    start_name = data.get('start_query', '')
-    end_name = data.get('end_query', '')
+    start_name = (data.get('start_query') or '').strip()
+    end_name = (data.get('end_query') or '').strip()
+    bias_lat = data.get('bias_lat', 18.5204)
+    bias_lon = data.get('bias_lon', 73.8567)
 
     if (start_lat is None or start_lon is None) and start_name:
-        res = geocode_place(start_name)
+        res = geocode_place(start_name, bias_lat=bias_lat, bias_lon=bias_lon)
         if not res:
-            return jsonify(error=f"Could not find starting place: {start_name}"), 400
+            return jsonify(error=f"Could not find starting place '{start_name}'. Try picking a suggestion from the dropdown or click the map."), 400
         start_lat, start_lon = res[0]['lat'], res[0]['lon']
         start_name = res[0]['name']
 
     if (end_lat is None or end_lon is None) and end_name:
-        res = geocode_place(end_name)
+        res = geocode_place(end_name, bias_lat=start_lat or bias_lat, bias_lon=start_lon or bias_lon)
         if not res:
-            return jsonify(error=f"Could not find destination: {end_name}"), 400
+            return jsonify(error=f"Could not find destination '{end_name}'. Try picking a suggestion from the dropdown or click the map."), 400
         end_lat, end_lon = res[0]['lat'], res[0]['lon']
         end_name = res[0]['name']
 

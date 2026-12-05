@@ -1,4 +1,4 @@
-const CACHE='potholeai-v6';
+const CACHE='potholeai-v8';
 const APP_FILES=['./','index.html','dashboard.html','style.css','script.js','rider-alert.js','config.js','manifest.json'];
 self.addEventListener('install',event=>event.waitUntil((async()=>{const cache=await caches.open(CACHE);await cache.addAll(APP_FILES);await self.skipWaiting();})()));
 self.addEventListener('activate',event=>event.waitUntil((async()=>{for(const key of await caches.keys()){if(key!==CACHE)await caches.delete(key);}await self.clients.claim();})()));
